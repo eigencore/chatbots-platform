@@ -67,7 +67,7 @@ func (h Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.attachGit(r, repo, prompt, versionID, auditID, "created")
-	prompt, _ = repo.Get(r.Context(), h.workspaceID(r), prompt.ID)
+	prompt = h.refresh(r, repo, prompt)
 	apijson.Write(w, http.StatusCreated, prompt)
 }
 
@@ -92,7 +92,7 @@ func (h Handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.attachGit(r, repo, prompt, versionID, auditID, "updated")
-	prompt, _ = repo.Get(r.Context(), h.workspaceID(r), prompt.ID)
+	prompt = h.refresh(r, repo, prompt)
 	apijson.Write(w, http.StatusOK, prompt)
 }
 
@@ -148,6 +148,18 @@ func (h Handler) attachGit(r *http.Request, repo Repository, prompt Prompt, vers
 	if err := repo.AttachGit(r.Context(), versionID, auditID, sha, diff); err != nil {
 		slog.Error("failed to attach prompt git metadata", "error", err)
 	}
+}
+
+// refresh re-reads the prompt so the response carries the git SHA attached
+// after the write. The write already succeeded, so on re-fetch failure we log
+// and return the pre-refresh prompt instead of failing the request.
+func (h Handler) refresh(r *http.Request, repo Repository, prompt Prompt) Prompt {
+	refreshed, err := repo.Get(r.Context(), h.workspaceID(r), prompt.ID)
+	if err != nil {
+		slog.Error("failed to re-fetch prompt after git attach", "error", err, "promptId", prompt.ID)
+		return prompt
+	}
+	return refreshed
 }
 
 func actorFromRequest(r *http.Request) Actor {
