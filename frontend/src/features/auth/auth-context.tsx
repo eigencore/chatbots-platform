@@ -11,6 +11,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const currentOrg = me ? findCurrentOrg(me, routeMatch?.orgSlug ?? null) : null
   const currentWorkspace = currentOrg ? findCurrentWorkspace(currentOrg, routeMatch?.workspaceId ?? null) : null
 
+  // Render-time on purpose: children's query effects run before a parent
+  // useEffect would, and they must see the current workspace on first fetch.
   if (currentWorkspace) setWorkspaceId(currentWorkspace.id)
 
   const value = useMemo<AuthContextValue>(() => ({

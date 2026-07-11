@@ -38,6 +38,15 @@ rag-design.md §3 left the mixed-dims question open (it sketched `halfvec(3072)`
 
 MCP integration uses the official Go SDK (`modelcontextprotocol/go-sdk`). Supported transports: **streamable HTTP** (primary, 2025-03-26 spec) and **SSE** (legacy servers). `stdio` is excluded deliberately: it means spawning tenant-controlled processes inside a multi-tenant service — a sandboxing problem in the same class as platform-hosted custom code (tools-redesign.md §6). The API rejects `transport: "stdio"`; the answer for local servers is to front them with an HTTP transport on the tenant's side. Reverse: add a stdio transport behind an isolation runner if the platform ever operates first-party MCP servers.
 
+### 2026-07-11 — Post-review security hardening (session 4 review)
+
+Code review of the auth/chat/RAG/MCP round surfaced four issues, fixed as follows:
+
+- **`X-Forwarded-For` trust is opt-in** (`TRUST_PROXY_HEADERS`, default false): the login rate limiter and audit-event IPs previously trusted the header unconditionally, letting any client spoof a fresh IP per attempt (rate-limit bypass) or forge audit IPs. Shared resolution now lives in `internal/clientip`. Enable the flag only behind Apigee/LB.
+- **Invitation acceptance no longer mutates existing members** (`ON CONFLICT DO NOTHING`): a stale invite could previously rewrite an existing member's role, including demoting the sole owner — bypassing the last-owner guard on the direct member-update path. Accepting while already a member now keeps the current role; role changes go through `PATCH /members/{userId}` only.
+- **Tenant-supplied URL fetches are public-network only** (`internal/safehttp`, used by KB ingestion and OCR): the dial hook rejects loopback/private/link-local (incl. the cloud metadata IP) after DNS resolution, closing the SSRF read-primitive. Consequence: url-sourced documents cannot point at localhost in local dev — use text documents instead. Reverse: an allowlist flag if a legitimate internal-fetch use case appears.
+- **Register bootstrap TOCTOU** (two concurrent first-registers could both bootstrap) — accepted as-is: deployment-time-only window, negligible in practice. Revisit with an advisory lock if it ever matters.
+
 ## Open (need a real decision)
 
 - **Prompts audit unification** — every domain (agents, tools, ocr, skills, channels, mcp-servers, knowledge-bases, contacts) writes to `audit_events`; prompts keep their own dedicated `prompt_audit_events` + git mirror. Decide whether prompts should dual-write to the global feed.
