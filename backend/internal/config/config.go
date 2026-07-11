@@ -17,6 +17,11 @@ type Config struct {
 	PromptGitRepoPath  string
 	RequestTimeout     time.Duration
 	WriteTimeout       time.Duration
+
+	QueueDriver            string
+	QueueVisibilityTimeout time.Duration
+	WorkerConcurrency      int
+	WorkerPollInterval     time.Duration
 }
 
 func Load() (Config, error) {
@@ -60,6 +65,40 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("HTTP_WRITE_TIMEOUT_MS must be greater than 0")
 	}
 	cfg.WriteTimeout = time.Duration(writeTimeoutMs) * time.Millisecond
+
+	cfg.QueueDriver = getEnv("QUEUE_DRIVER", "postgres")
+	switch cfg.QueueDriver {
+	case "postgres", "cloudtasks":
+	default:
+		return Config{}, fmt.Errorf("QUEUE_DRIVER must be postgres or cloudtasks")
+	}
+
+	visibilityMs, err := getEnvInt32("QUEUE_VISIBILITY_TIMEOUT_MS", 600_000)
+	if err != nil {
+		return Config{}, err
+	}
+	if visibilityMs < 1 {
+		return Config{}, fmt.Errorf("QUEUE_VISIBILITY_TIMEOUT_MS must be greater than 0")
+	}
+	cfg.QueueVisibilityTimeout = time.Duration(visibilityMs) * time.Millisecond
+
+	workerConcurrency, err := getEnvInt32("WORKER_CONCURRENCY", 4)
+	if err != nil {
+		return Config{}, err
+	}
+	if workerConcurrency < 1 {
+		return Config{}, fmt.Errorf("WORKER_CONCURRENCY must be greater than 0")
+	}
+	cfg.WorkerConcurrency = int(workerConcurrency)
+
+	pollMs, err := getEnvInt32("WORKER_POLL_INTERVAL_MS", 1_000)
+	if err != nil {
+		return Config{}, err
+	}
+	if pollMs < 1 {
+		return Config{}, fmt.Errorf("WORKER_POLL_INTERVAL_MS must be greater than 0")
+	}
+	cfg.WorkerPollInterval = time.Duration(pollMs) * time.Millisecond
 
 	if cfg.Port == "" {
 		return Config{}, fmt.Errorf("PORT must not be empty")

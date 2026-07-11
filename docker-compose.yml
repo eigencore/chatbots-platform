@@ -49,6 +49,23 @@ services:
     volumes:
       - prompt_git_data:/data/prompt-git
 
+  worker:
+    build:
+      context: ./backend
+    entrypoint: ["/app/worker"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgres://chatbots:chatbots@postgres:5432/chatbots_platform?sslmode=disable
+      DB_MAX_CONNS: 5
+      LOG_LEVEL: debug
+      QUEUE_DRIVER: postgres
+      WORKER_CONCURRENCY: 4
+
 volumes:
   postgres_data:
   prompt_git_data:
