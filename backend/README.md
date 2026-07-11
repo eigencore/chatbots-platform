@@ -91,38 +91,19 @@ curl http://localhost:8080/api/v1/llm/models
 
 ## Current Scope
 
-Implemented:
+The full endpoint catalog with request/response shapes lives in `../docs/api-contracts.md` (the frontend's source of truth). Implemented domains:
 
-- `/healthz`
-- `/readyz`
-- static `/api/v1/llm/providers`
-- static `/api/v1/llm/models`
-- `GET /api/v1/agents`
-- `POST /api/v1/agents`
-- `GET /api/v1/agents/{id}`
-- `GET /api/v1/tools`
-- `POST /api/v1/tools`
-- `GET /api/v1/tools/{id}`
-- `GET /api/v1/ocr/extractors`
-- `POST /api/v1/ocr/extractors`
-- `GET /api/v1/ocr/extractors/{id}`
-- `GET /api/v1/ocr/bindings`
-- `POST /api/v1/ocr/bindings`
-- `GET /api/v1/ocr/runs`
-- `POST /api/v1/ocr/runs`
-- `GET /api/v1/prompts`
-- `POST /api/v1/prompts`
-- `GET /api/v1/prompts/{id}`
-- `PATCH /api/v1/prompts/{id}`
-- `DELETE /api/v1/prompts/{id}`
-- `GET /api/v1/prompts/{id}/versions`
-- `GET /api/v1/prompts/{id}/audit`
+- health (`/healthz`, `/readyz`) and the static LLM catalog (`/api/v1/llm/*`)
+- agents, tools, prompts, skills, channels, mcp-servers, knowledge-bases (storage CRUD; vector search deferred), contacts — full CRUD under `/api/v1/*`
+- OCR: extractors, bindings, runs (executed asynchronously by the worker with provider fallback, token/latency/USD-cost metrics), taxonomy classes
+- global audit feed (`GET /api/v1/audit-events`), fed by domain mutations
+- background jobs via `cmd/worker` (Postgres-backed queue; Cloud Tasks planned for prod)
 
 Domain model notes live in `docs/domain-model.md`.
 
 Not implemented yet:
 
-- auth
-- background jobs
-- webhooks
-- agent execution
+- auth (actor headers are the interim)
+- channel webhook ingestion
+- agent execution runtime
+- knowledge-base vector search (pgvector index strategy pending — see `../docs/DECISIONS-PENDING.md`)

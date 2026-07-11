@@ -32,16 +32,16 @@ func NewRunner(pool *pgxpool.Pool, providers ProviderSet) *Runner {
 }
 
 type runState struct {
-	WorkspaceID     string
-	SourceType      string
-	SourceURI       string
-	Status          string
-	PromptTemplate  string
-	OutputSchema    json.RawMessage
-	ProviderConfig  json.RawMessage
-	FallbackPolicy  json.RawMessage
-	BindingMinConf  *float64
-	BindingLowConf  *string
+	WorkspaceID    string
+	SourceType     string
+	SourceURI      string
+	Status         string
+	PromptTemplate string
+	OutputSchema   json.RawMessage
+	ProviderConfig json.RawMessage
+	FallbackPolicy json.RawMessage
+	BindingMinConf *float64
+	BindingLowConf *string
 }
 
 // Attempt is one provider try, persisted in ocr_runs.attempts_json.

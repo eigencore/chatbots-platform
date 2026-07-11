@@ -74,7 +74,7 @@ type funcHandler struct {
 	fn   func(context.Context, queue.Task) error
 }
 
-func (h funcHandler) Kind() string                                    { return h.kind }
+func (h funcHandler) Kind() string                                   { return h.kind }
 func (h funcHandler) Handle(ctx context.Context, t queue.Task) error { return h.fn(ctx, t) }
 
 func TestWorkerProcessesAndSettlesTasks(t *testing.T) {

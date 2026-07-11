@@ -6,12 +6,18 @@ import (
 
 	"github.com/aleon/chatbots-platform/backend/internal/agents"
 	"github.com/aleon/chatbots-platform/backend/internal/apijson"
+	"github.com/aleon/chatbots-platform/backend/internal/audit"
+	"github.com/aleon/chatbots-platform/backend/internal/channels"
 	"github.com/aleon/chatbots-platform/backend/internal/config"
+	"github.com/aleon/chatbots-platform/backend/internal/contacts"
 	"github.com/aleon/chatbots-platform/backend/internal/health"
+	"github.com/aleon/chatbots-platform/backend/internal/knowledgebases"
 	"github.com/aleon/chatbots-platform/backend/internal/llm"
+	"github.com/aleon/chatbots-platform/backend/internal/mcpservers"
 	"github.com/aleon/chatbots-platform/backend/internal/ocr"
 	"github.com/aleon/chatbots-platform/backend/internal/prompts"
 	"github.com/aleon/chatbots-platform/backend/internal/queue"
+	"github.com/aleon/chatbots-platform/backend/internal/skills"
 	"github.com/aleon/chatbots-platform/backend/internal/tools"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -64,6 +70,47 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.
 	mux.HandleFunc("DELETE /api/v1/prompts/{id}", promptsHandler.Delete)
 	mux.HandleFunc("GET /api/v1/prompts/{id}/versions", promptsHandler.ListVersions)
 	mux.HandleFunc("GET /api/v1/prompts/{id}/audit", promptsHandler.ListAudit)
+
+	skillsHandler := skills.NewHandler(pool, workspaceID)
+	mux.HandleFunc("GET /api/v1/skills", skillsHandler.List)
+	mux.HandleFunc("POST /api/v1/skills", skillsHandler.Create)
+	mux.HandleFunc("GET /api/v1/skills/{id}", skillsHandler.Get)
+	mux.HandleFunc("PATCH /api/v1/skills/{id}", skillsHandler.Update)
+	mux.HandleFunc("DELETE /api/v1/skills/{id}", skillsHandler.Delete)
+
+	channelsHandler := channels.NewHandler(pool, workspaceID)
+	mux.HandleFunc("GET /api/v1/channels", channelsHandler.List)
+	mux.HandleFunc("POST /api/v1/channels", channelsHandler.Create)
+	mux.HandleFunc("GET /api/v1/channels/{id}", channelsHandler.Get)
+	mux.HandleFunc("PATCH /api/v1/channels/{id}", channelsHandler.Update)
+	mux.HandleFunc("DELETE /api/v1/channels/{id}", channelsHandler.Delete)
+
+	mcpHandler := mcpservers.NewHandler(pool, workspaceID)
+	mux.HandleFunc("GET /api/v1/mcp-servers", mcpHandler.List)
+	mux.HandleFunc("POST /api/v1/mcp-servers", mcpHandler.Create)
+	mux.HandleFunc("GET /api/v1/mcp-servers/{id}", mcpHandler.Get)
+	mux.HandleFunc("PATCH /api/v1/mcp-servers/{id}", mcpHandler.Update)
+	mux.HandleFunc("DELETE /api/v1/mcp-servers/{id}", mcpHandler.Delete)
+
+	kbHandler := knowledgebases.NewHandler(pool, workspaceID)
+	mux.HandleFunc("GET /api/v1/knowledge-bases", kbHandler.List)
+	mux.HandleFunc("POST /api/v1/knowledge-bases", kbHandler.Create)
+	mux.HandleFunc("GET /api/v1/knowledge-bases/{id}", kbHandler.Get)
+	mux.HandleFunc("PATCH /api/v1/knowledge-bases/{id}", kbHandler.Update)
+	mux.HandleFunc("DELETE /api/v1/knowledge-bases/{id}", kbHandler.Delete)
+	mux.HandleFunc("GET /api/v1/knowledge-bases/{id}/documents", kbHandler.ListDocuments)
+	mux.HandleFunc("POST /api/v1/knowledge-bases/{id}/documents", kbHandler.CreateDocument)
+	mux.HandleFunc("DELETE /api/v1/knowledge-bases/{id}/documents/{docId}", kbHandler.DeleteDocument)
+
+	contactsHandler := contacts.NewHandler(pool, workspaceID)
+	mux.HandleFunc("GET /api/v1/contacts", contactsHandler.List)
+	mux.HandleFunc("POST /api/v1/contacts", contactsHandler.Create)
+	mux.HandleFunc("GET /api/v1/contacts/{id}", contactsHandler.Get)
+	mux.HandleFunc("PATCH /api/v1/contacts/{id}", contactsHandler.Update)
+	mux.HandleFunc("DELETE /api/v1/contacts/{id}", contactsHandler.Delete)
+
+	auditHandler := audit.NewHandler(pool, workspaceID)
+	mux.HandleFunc("GET /api/v1/audit-events", auditHandler.List)
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		apijson.Error(w, http.StatusNotFound, "not found")
