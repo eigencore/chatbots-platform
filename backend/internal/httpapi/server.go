@@ -10,6 +10,7 @@ import (
 	"github.com/aleon/chatbots-platform/backend/internal/auth"
 	"github.com/aleon/chatbots-platform/backend/internal/channels"
 	"github.com/aleon/chatbots-platform/backend/internal/chat"
+	"github.com/aleon/chatbots-platform/backend/internal/clientip"
 	"github.com/aleon/chatbots-platform/backend/internal/config"
 	"github.com/aleon/chatbots-platform/backend/internal/contacts"
 	"github.com/aleon/chatbots-platform/backend/internal/health"
@@ -30,6 +31,8 @@ import (
 )
 
 func NewServer(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.Handler {
+	clientip.SetTrustProxyHeaders(cfg.TrustProxyHeaders)
+
 	mux := http.NewServeMux()
 
 	healthHandler := health.NewHandler(pool)

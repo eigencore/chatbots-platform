@@ -3,12 +3,12 @@ package auth
 import (
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/aleon/chatbots-platform/backend/internal/apijson"
+	"github.com/aleon/chatbots-platform/backend/internal/clientip"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -515,14 +515,5 @@ func validateEmail(email string) error {
 }
 
 func clientIP(r *http.Request) string {
-	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-		if comma := strings.Index(forwarded, ","); comma > 0 {
-			return strings.TrimSpace(forwarded[:comma])
-		}
-		return forwarded
-	}
-	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		return host
-	}
-	return r.RemoteAddr
+	return clientip.FromRequest(r)
 }

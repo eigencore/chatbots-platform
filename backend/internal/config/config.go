@@ -27,6 +27,7 @@ type Config struct {
 
 	AuthMode            string
 	AuthAllowOpenSignup bool
+	TrustProxyHeaders   bool
 	CORSAllowedOrigins  []string
 }
 
@@ -129,6 +130,17 @@ func Load() (Config, error) {
 		cfg.AuthAllowOpenSignup = false
 	default:
 		return Config{}, fmt.Errorf("AUTH_ALLOW_OPEN_SIGNUP must be true or false")
+	}
+
+	// Only honor X-Forwarded-For when a trusted reverse proxy sets it;
+	// otherwise clients can spoof rate-limit keys and audit IPs.
+	switch trustProxy := getEnv("TRUST_PROXY_HEADERS", "false"); trustProxy {
+	case "true":
+		cfg.TrustProxyHeaders = true
+	case "false":
+		cfg.TrustProxyHeaders = false
+	default:
+		return Config{}, fmt.Errorf("TRUST_PROXY_HEADERS must be true or false")
 	}
 
 	if origins := os.Getenv("CORS_ALLOWED_ORIGINS"); origins != "" {

@@ -6,10 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"net"
 	"net/http"
 	"time"
 
+	"github.com/aleon/chatbots-platform/backend/internal/clientip"
 	"github.com/aleon/chatbots-platform/backend/internal/id"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -107,14 +107,7 @@ func FromRequest(r *http.Request, workspaceID string) Event {
 	if actor, ok := ActorFromContext(r.Context()); ok {
 		actorID, actorEmail = actor.ID, actor.Email
 	}
-	ip := r.Header.Get("X-Forwarded-For")
-	if ip == "" {
-		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-			ip = host
-		} else {
-			ip = r.RemoteAddr
-		}
-	}
+	ip := clientip.FromRequest(r)
 	return Event{
 		WorkspaceID: workspaceID,
 		ActorID:     actorID,
