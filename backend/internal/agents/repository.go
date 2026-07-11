@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -143,7 +144,7 @@ func scanAgent(row agentScanner, agent *Agent) error {
 }
 
 func IsNotFound(err error) bool {
-	return err == pgx.ErrNoRows
+	return errors.Is(err, pgx.ErrNoRows)
 }
 
 func (r *CreateAgentRequest) applyDefaults() {

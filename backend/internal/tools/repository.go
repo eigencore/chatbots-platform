@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -143,7 +144,7 @@ func scanTool(row toolScanner, tool *Tool) error {
 }
 
 func IsNotFound(err error) bool {
-	return err == pgx.ErrNoRows
+	return errors.Is(err, pgx.ErrNoRows)
 }
 
 func (r *CreateToolRequest) applyDefaults() {

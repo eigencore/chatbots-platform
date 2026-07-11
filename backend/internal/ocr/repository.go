@@ -3,6 +3,7 @@ package ocr
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -144,7 +145,7 @@ func scanExtractor(row extractorScanner, extractor *Extractor) error {
 }
 
 func IsNotFound(err error) bool {
-	return err == pgx.ErrNoRows
+	return errors.Is(err, pgx.ErrNoRows)
 }
 
 func (r Repository) ListBindings(ctx context.Context, workspaceID string) ([]Binding, error) {
