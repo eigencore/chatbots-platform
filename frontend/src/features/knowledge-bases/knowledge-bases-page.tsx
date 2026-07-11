@@ -24,6 +24,7 @@ const statusOptions: Array<{ label: string; value: StatusFilter }> = [
   { label: 'Indexing', value: 'indexing' },
   { label: 'Failed', value: 'failed' },
   { label: 'Draft', value: 'draft' },
+  { label: 'Archived', value: 'archived' },
 ]
 
 const sourceOptions: Array<{ label: string; value: SourceFilter }> = [
@@ -35,6 +36,7 @@ const sourceOptions: Array<{ label: string; value: SourceFilter }> = [
 ]
 
 const statusClassName: Record<KnowledgeBaseStatus, string> = {
+  archived: 'border-[var(--muted)] text-[var(--muted)]',
   draft: 'border-[var(--muted)] text-[var(--muted)]',
   failed: 'border-[var(--danger)] text-[var(--danger)]',
   indexing: 'border-[var(--warning)] text-[var(--warning)]',

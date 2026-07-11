@@ -1,67 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
-import { ContactFormSchema, ContactSchema, type Contact, type ContactChannel, type ContactFormValues, type ContactStatus } from './contact.schema'
+import { apiRequest, getWorkspaceId } from '../../lib/api-client'
+import { ContactApiSchema, ContactFormSchema, ContactSchema, type Contact, type ContactApi, type ContactChannel, type ContactFormValues, type ContactStatus } from './contact.schema'
 
-let mockContacts: Contact[] = [
-  {
-    conversationCount: 18,
-    email: 'mariana.r@example.com',
-    externalId: 'intercom-user-48291',
-    id: 'contact-mariana',
-    lastSeenAt: '2026-07-08T14:05:00Z',
-    name: 'Mariana R.',
-    owner: 'CX Ops',
-    primaryChannel: 'intercom',
-    segments: ['vip', 'payments'],
-    status: 'active',
-    tags: ['late-payment', 'support'],
-    workspaceConsent: 'granted',
-  },
-  {
-    conversationCount: 6,
-    email: 'risk.ops@example.com',
-    externalId: 'slack-risk-ops',
-    id: 'contact-risk-ops',
-    lastSeenAt: '2026-07-08T12:30:00Z',
-    name: 'Risk Ops',
-    owner: 'Risk',
-    primaryChannel: 'slack',
-    segments: ['internal', 'risk'],
-    status: 'active',
-    tags: ['analyst', 'internal'],
-    workspaceConsent: 'unknown',
-  },
-  {
-    conversationCount: 2,
-    email: 'visitor@example.com',
-    externalId: 'webchat-anon-0192',
-    id: 'contact-web-visitor',
-    lastSeenAt: '2026-07-07T17:10:00Z',
-    name: 'Anonymous visitor',
-    owner: 'Growth',
-    primaryChannel: 'webchat',
-    segments: ['prospect'],
-    status: 'active',
-    tags: ['pricing'],
-    workspaceConsent: 'unknown',
-  },
-  {
-    conversationCount: 0,
-    email: 'blocked@example.com',
-    externalId: 'whatsapp-legacy-77',
-    id: 'contact-blocked',
-    lastSeenAt: '2026-06-30T09:00:00Z',
-    name: 'Blocked Contact',
-    owner: 'Platform Ops',
-    primaryChannel: 'whatsapp',
-    segments: ['legacy'],
-    status: 'blocked',
-    tags: ['blocked'],
-    workspaceConsent: 'revoked',
-  },
-]
-
-const ContactsResponseSchema = z.array(ContactSchema)
+const ContactsResponseSchema = z.array(ContactApiSchema)
+const DeleteContactResponseSchema = z.object({ status: z.literal('archived') })
 
 type ContactFilters = {
   channel: ContactChannel | 'all'
@@ -70,49 +13,69 @@ type ContactFilters = {
 }
 
 async function fetchContacts(filters: ContactFilters): Promise<Contact[]> {
-  await new Promise((resolve) => setTimeout(resolve, 100))
+  const contacts = (await apiRequest('/api/v1/contacts', { responseSchema: ContactsResponseSchema })).map(fromContactApi)
   const normalizedQuery = filters.query.trim().toLowerCase()
-  const filteredContacts = mockContacts.filter((contact) => {
+
+  return contacts.filter((contact) => {
     const matchesChannel = filters.channel === 'all' || contact.primaryChannel === filters.channel
     const matchesStatus = filters.status === 'all' || contact.status === filters.status
-    const matchesQuery =
-      normalizedQuery.length === 0 ||
-      [contact.name, contact.email, contact.externalId, contact.owner, ...contact.tags, ...contact.segments].some((value) =>
-        value.toLowerCase().includes(normalizedQuery),
-      )
+    const matchesQuery = normalizedQuery.length === 0 || [contact.name, contact.email, contact.phone, contact.externalId, contact.owner, ...contact.tags, ...contact.segments].some((value) => value.toLowerCase().includes(normalizedQuery))
 
     return matchesChannel && matchesStatus && matchesQuery
   })
-
-  return ContactsResponseSchema.parse(filteredContacts)
 }
 
 async function createContact(values: ContactFormValues): Promise<Contact> {
-  await new Promise((resolve) => setTimeout(resolve, 160))
   const parsedValues = ContactFormSchema.parse(values)
-  const contact = ContactSchema.parse({
-    ...parsedValues,
-    id: `contact-${parsedValues.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-${Date.now()}`,
-    lastSeenAt: new Date().toISOString(),
-  })
-  mockContacts = [contact, ...mockContacts]
-  return contact
+  return fromContactApi(await apiRequest('/api/v1/contacts', { body: toBackendPayload(parsedValues), method: 'POST', responseSchema: ContactApiSchema }))
 }
 
 async function updateContact(contactId: string, values: ContactFormValues): Promise<Contact> {
-  await new Promise((resolve) => setTimeout(resolve, 160))
   const parsedValues = ContactFormSchema.parse(values)
-  const existingContact = mockContacts.find((contact) => contact.id === contactId)
+  return fromContactApi(
+    await apiRequest(`/api/v1/contacts/${contactId}`, { body: toBackendPayload(parsedValues), method: 'PATCH', responseSchema: ContactApiSchema }),
+  )
+}
 
-  if (!existingContact) throw new Error('Contact not found')
+async function deleteContact(contactId: string): Promise<void> {
+  await apiRequest(`/api/v1/contacts/${contactId}`, { method: 'DELETE', responseSchema: DeleteContactResponseSchema })
+}
 
-  const updatedContact = ContactSchema.parse({ ...existingContact, ...parsedValues })
-  mockContacts = mockContacts.map((contact) => (contact.id === contactId ? updatedContact : contact))
-  return updatedContact
+export function fromContactApi(contact: ContactApi): Contact {
+  return ContactSchema.parse({
+    conversationCount: contact.conversationCount,
+    email: contact.email,
+    externalId: contact.externalId,
+    id: contact.id,
+    lastSeenAt: contact.lastSeenAt ?? '',
+    name: contact.name,
+    owner: contact.owner,
+    phone: contact.phone,
+    primaryChannel: contact.primaryChannel,
+    segments: contact.segments,
+    status: contact.status,
+    tags: contact.tags,
+    workspaceConsent: contact.consent,
+  })
+}
+
+function toBackendPayload(values: ContactFormValues) {
+  return {
+    consent: values.workspaceConsent,
+    email: values.email,
+    externalId: values.externalId,
+    name: values.name,
+    owner: values.owner,
+    phone: values.phone,
+    primaryChannel: values.primaryChannel,
+    segments: values.segments,
+    status: values.status,
+    tags: values.tags,
+  }
 }
 
 export function useContacts(filters: ContactFilters) {
-  return useQuery({ queryFn: () => fetchContacts(filters), queryKey: ['contacts', filters] })
+  return useQuery({ queryFn: () => fetchContacts(filters), queryKey: ['contacts', getWorkspaceId(), filters] })
 }
 
 export function useCreateContact() {
@@ -126,4 +89,9 @@ export function useUpdateContact() {
     mutationFn: ({ contactId, values }: { contactId: string; values: ContactFormValues }) => updateContact(contactId, values),
     onSuccess: async () => queryClient.invalidateQueries({ queryKey: ['contacts'] }),
   })
+}
+
+export function useDeleteContact() {
+  const queryClient = useQueryClient()
+  return useMutation({ mutationFn: deleteContact, onSuccess: async () => queryClient.invalidateQueries({ queryKey: ['contacts'] }) })
 }

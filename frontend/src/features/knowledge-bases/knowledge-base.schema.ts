@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const KnowledgeBaseStatusSchema = z.enum(['ready', 'indexing', 'failed', 'draft'])
+export const KnowledgeBaseStatusSchema = z.enum(['ready', 'indexing', 'failed', 'draft', 'archived'])
 export const KnowledgeBaseSourceSchema = z.enum(['documents', 'website', 'database', 'manual'])
 
 export const KnowledgeBaseSchema = z.object({
@@ -18,9 +18,43 @@ export const KnowledgeBaseSchema = z.object({
   vectorStore: z.string(),
 })
 
+export const KnowledgeBaseApiSchema = z.object({
+  agentIds: z.array(z.string()),
+  chunkCount: z.number(),
+  createdAt: z.string(),
+  description: z.string(),
+  documentCount: z.number(),
+  embeddingModel: z.string(),
+  id: z.string(),
+  lastIndexedAt: z.string().nullable(),
+  name: z.string(),
+  owner: z.string(),
+  slug: z.string(),
+  source: KnowledgeBaseSourceSchema,
+  status: KnowledgeBaseStatusSchema,
+  tags: z.array(z.string()),
+  updatedAt: z.string(),
+  vectorStore: z.string(),
+  workspaceId: z.string(),
+})
+
+export const KnowledgeBaseDocumentApiSchema = z.object({
+  content: z.string(),
+  createdAt: z.string(),
+  id: z.string(),
+  knowledgeBaseId: z.string(),
+  mimeType: z.string(),
+  sourceUri: z.string(),
+  status: z.enum(['pending', 'indexed', 'failed']),
+  title: z.string(),
+  updatedAt: z.string(),
+})
+
 export const KnowledgeBaseFormSchema = KnowledgeBaseSchema.omit({ id: true, lastIndexedAt: true })
 
 export type KnowledgeBase = z.infer<typeof KnowledgeBaseSchema>
+export type KnowledgeBaseApi = z.infer<typeof KnowledgeBaseApiSchema>
+export type KnowledgeBaseDocumentApi = z.infer<typeof KnowledgeBaseDocumentApiSchema>
 export type KnowledgeBaseFormValues = z.infer<typeof KnowledgeBaseFormSchema>
 export type KnowledgeBaseStatus = z.infer<typeof KnowledgeBaseStatusSchema>
 export type KnowledgeBaseSource = z.infer<typeof KnowledgeBaseSourceSchema>

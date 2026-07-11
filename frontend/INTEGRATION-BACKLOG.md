@@ -23,15 +23,19 @@ Source of truth: `docs/api-contracts.md`. Do not consume endpoints until documen
 - Tools: `invocationConfigJson` writes the documented `http` and `expression` shapes exactly.
 - OCR: taxonomy classes now use `GET /api/v1/ocr/taxonomy-classes`.
 - OCR: runs now display documented `needs_review`, `dead_lettered`, `modelId`, token/cost fields, and attempts-compatible schemas.
+- Skills: documented CRUD endpoints are integrated; responses are Zod-parsed and transformed into the existing UI shape.
+- Channels: documented CRUD endpoints are integrated; nullable event timestamps are normalized for the existing UI.
+- MCP servers: documented CRUD endpoints are integrated; nullable heartbeat timestamps are normalized for the existing UI.
+- Knowledge bases: documented storage CRUD and document list/create/delete endpoints are integrated. Vector search and ingestion remain blocked until documented.
+- Contacts: documented CRUD endpoints are integrated, including `phone` and backend `consent` mapped to the existing UI consent field.
+- Audit logs: global `GET /api/v1/audit-events` feed is integrated with documented filters for `resource_type`, `action`, and `limit`.
 
 ## Contract-blocked
 
 - Workspace switcher: organizations/workspaces management is not documented; use a single env-driven workspace ID for now.
-- Skills: endpoints are not documented; keep existing mock behavior.
-- Channels: endpoints are not documented; keep existing mock behavior.
-- MCP servers: endpoints are not documented; keep existing mock behavior.
-- Knowledge bases: endpoints are not documented; keep existing mock behavior.
-- Contacts: endpoints are not documented; keep existing mock behavior.
-- Audit logs: global audit-log endpoints are not documented; keep existing mock behavior.
 - Dashboard stats: dashboard/stat endpoints are not documented; keep existing mock behavior.
 - AI chat: endpoints are not documented; keep existing mock behavior.
+- Auth: endpoints are not documented; keep hardcoded account/user behavior and actor header fallback.
+- Knowledge base vector search and async ingestion controls are not documented; keep the RAG/search mock UI behavior.
+- MCP test/discover endpoints are not documented; keep connection test/discovery actions mocked or disabled.
+- Channel webhook ingestion endpoints are not documented; do not consume channel events beyond the documented channel metadata fields.
