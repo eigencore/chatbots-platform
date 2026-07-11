@@ -1,9 +1,9 @@
 package llm
 
 import (
-	"encoding/json"
-	"log/slog"
 	"net/http"
+
+	"github.com/aleon/chatbots-platform/backend/internal/apijson"
 )
 
 type Handler struct {
@@ -15,17 +15,9 @@ func NewHandler(catalog Catalog) Handler {
 }
 
 func (h Handler) ListProviders(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, h.catalog.Providers)
+	apijson.Write(w, http.StatusOK, h.catalog.Providers)
 }
 
 func (h Handler) ListModels(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, h.catalog.Models())
-}
-
-func writeJSON(w http.ResponseWriter, status int, payload any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(payload); err != nil {
-		slog.Error("failed to write json response", "error", err)
-	}
+	apijson.Write(w, http.StatusOK, h.catalog.Models())
 }

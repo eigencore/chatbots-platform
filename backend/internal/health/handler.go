@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/aleon/chatbots-platform/backend/internal/apijson"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -17,12 +18,12 @@ func NewHandler(pool *pgxpool.Pool) Handler {
 }
 
 func (h Handler) Healthz(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	apijson.Write(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func (h Handler) Readyz(w http.ResponseWriter, r *http.Request) {
 	if h.pool == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+		apijson.Write(w, http.StatusServiceUnavailable, map[string]string{
 			"status": "not_ready",
 			"reason": "DATABASE_URL is not configured",
 		})
@@ -33,12 +34,12 @@ func (h Handler) Readyz(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	if err := h.pool.Ping(ctx); err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+		apijson.Write(w, http.StatusServiceUnavailable, map[string]string{
 			"status": "not_ready",
 			"reason": "database ping failed",
 		})
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+	apijson.Write(w, http.StatusOK, map[string]string{"status": "ready"})
 }
