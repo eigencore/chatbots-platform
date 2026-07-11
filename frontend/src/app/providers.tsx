@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import { Toaster } from 'sonner'
 import { queryClient } from './query-client'
 import { router } from './router'
+import { AuthProvider } from '../features/auth/auth-context'
 
 export function AppProviders() {
   useEffect(() => {
@@ -15,7 +16,9 @@ export function AppProviders() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>
       <Toaster richColors position="bottom-right" />
     </QueryClientProvider>
   )

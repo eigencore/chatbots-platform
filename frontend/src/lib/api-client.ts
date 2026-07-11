@@ -28,6 +28,7 @@ type ApiRequestOptions<TSchema extends z.ZodType> = {
   headers?: HeadersInit
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
   responseSchema: TSchema
+  suppressUnauthorizedRedirect?: boolean
 }
 
 export function getApiBaseUrl(): string {
@@ -76,6 +77,7 @@ export async function apiRequest<TSchema extends z.ZodType>(
   let response: Response
   try {
     const requestInit: RequestInit = {
+      credentials: 'include',
       headers,
       method: options.method ?? 'GET',
     }
@@ -90,6 +92,9 @@ export async function apiRequest<TSchema extends z.ZodType>(
   const payload = await parseJson(response)
 
   if (!response.ok) {
+    if (response.status === 401 && !options.suppressUnauthorizedRedirect) {
+      redirectToLogin()
+    }
     throw buildApiError(response.status, payload)
   }
 
@@ -99,6 +104,14 @@ export async function apiRequest<TSchema extends z.ZodType>(
   }
 
   return parsed.data
+}
+
+function redirectToLogin(): void {
+  if (typeof window === 'undefined') return
+  if (window.location.pathname === '/login' || window.location.pathname === '/register') return
+
+  const returnTo = `${window.location.pathname}${window.location.search}`
+  window.location.assign(`/login?returnTo=${encodeURIComponent(returnTo)}`)
 }
 
 async function parseJson(response: Response): Promise<unknown> {

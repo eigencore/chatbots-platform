@@ -29,13 +29,12 @@ Source of truth: `docs/api-contracts.md`. Do not consume endpoints until documen
 - Knowledge bases: documented storage CRUD and document list/create/delete endpoints are integrated. Vector search and ingestion remain blocked until documented.
 - Contacts: documented CRUD endpoints are integrated, including `phone` and backend `consent` mapped to the existing UI consent field.
 - Audit logs: global `GET /api/v1/audit-events` feed is integrated with documented filters for `resource_type`, `action`, and `limit`.
+- Auth: login, bootstrap register, logout, `/auth/me`, route guarding, real account menu, role-aware channel/settings UI, and real workspace selection from org memberships are integrated.
 
 ## Contract-blocked
 
-- Workspace switcher: organizations/workspaces management is not documented; use a single env-driven workspace ID for now.
 - Dashboard stats: dashboard/stat endpoints are not documented; keep existing mock behavior.
-- AI chat: endpoints are not documented; keep existing mock behavior.
-- Auth: endpoints are not documented; keep hardcoded account/user behavior and actor header fallback.
-- Knowledge base vector search and async ingestion controls are not documented; keep the RAG/search mock UI behavior.
-- MCP test/discover endpoints are not documented; keep connection test/discovery actions mocked or disabled.
+- AI chat: conversation and streaming endpoints are now documented; frontend integration is pending.
+- Knowledge base vector search and async ingestion controls are now documented; RAG/search UI integration is pending.
+- MCP test/discover endpoints are documented in the MCP section, but the Not implemented section still lists MCP test/discover. Treat as blocked until the contract is internally consistent.
 - Channel webhook ingestion endpoints are not documented; do not consume channel events beyond the documented channel metadata fields.

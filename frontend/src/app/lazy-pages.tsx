@@ -6,6 +6,7 @@ const AuditLogsPage = lazy(() => import('../features/audit-logs/audit-logs-page'
 const ChannelsPage = lazy(() => import('../features/channels/channels-page').then((module) => ({ default: module.ChannelsPage })))
 const ContactsPage = lazy(() => import('../features/contacts/contacts-page').then((module) => ({ default: module.ContactsPage })))
 const DashboardPage = lazy(() => import('../features/dashboard/dashboard-page').then((module) => ({ default: module.DashboardPage })))
+const LoginPage = lazy(() => import('../features/auth/login-page').then((module) => ({ default: module.LoginPage })))
 const KnowledgeBasesPage = lazy(() =>
   import('../features/knowledge-bases/knowledge-bases-page').then((module) => ({ default: module.KnowledgeBasesPage })),
 )
@@ -17,6 +18,7 @@ const McpServersPage = lazy(() =>
   import('../features/mcp-servers/mcp-servers-page').then((module) => ({ default: module.McpServersPage })),
 )
 const PromptsPage = lazy(() => import('../features/prompts/prompts-page').then((module) => ({ default: module.PromptsPage })))
+const RegisterPage = lazy(() => import('../features/auth/register-page').then((module) => ({ default: module.RegisterPage })))
 const SkillsPage = lazy(() => import('../features/skills/skills-page').then((module) => ({ default: module.SkillsPage })))
 const ToolsPage = lazy(() => import('../features/tools/tools-page').then((module) => ({ default: module.ToolsPage })))
 const WorkspaceSettingsPage = lazy(() =>
@@ -51,6 +53,10 @@ export function KnowledgeBasesRoutePage() {
   return <LazyRoute component={KnowledgeBasesPage} />
 }
 
+export function LoginRoutePage() {
+  return <LazyRoute component={LoginPage} />
+}
+
 export function OcrRoutePage() {
   return <LazyRoute component={OcrPage} />
 }
@@ -65,6 +71,10 @@ export function McpServersRoutePage() {
 
 export function PromptsRoutePage() {
   return <LazyRoute component={PromptsPage} />
+}
+
+export function RegisterRoutePage() {
+  return <LazyRoute component={RegisterPage} />
 }
 
 export function SkillsRoutePage() {

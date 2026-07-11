@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 export const McpServerStatusSchema = z.enum(['healthy', 'degraded', 'offline', 'draft'])
-export const McpServerTransportSchema = z.enum(['stdio', 'http', 'sse'])
+export const McpServerTransportSchema = z.enum(['http', 'sse'])
 export const McpServerAuthSchema = z.enum(['none', 'api_key', 'oauth', 'service_account'])
 
 export const McpServerSchema = z.object({
@@ -9,8 +9,10 @@ export const McpServerSchema = z.object({
   authMode: McpServerAuthSchema,
   description: z.string(),
   endpoint: z.string(),
+  headersJson: z.record(z.string(), z.string()).optional(),
   id: z.string(),
   lastHeartbeatAt: z.string(),
+  timeoutMs: z.number().optional(),
   name: z.string(),
   owner: z.string(),
   status: McpServerStatusSchema,
@@ -25,8 +27,10 @@ export const McpServerApiSchema = z.object({
   createdAt: z.string(),
   description: z.string(),
   endpoint: z.string(),
+  headersJson: z.record(z.string(), z.string()),
   id: z.string(),
   lastHeartbeatAt: z.string().nullable(),
+  lastCheckedAt: z.string().nullable(),
   name: z.string(),
   owner: z.string(),
   secretRef: z.string().nullable(),
@@ -35,6 +39,7 @@ export const McpServerApiSchema = z.object({
   tags: z.array(z.string()),
   toolCount: z.number(),
   transport: McpServerTransportSchema,
+  timeoutMs: z.number(),
   updatedAt: z.string(),
   workspaceId: z.string(),
 })

@@ -2,19 +2,39 @@ import { Link, Outlet, useNavigate, useParams } from '@tanstack/react-router'
 import { Building2, ChevronDown, LogOut, PanelLeft, Settings, ShieldCheck, UserRound } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { useAuth } from '../../features/auth/use-auth'
+import { useLogout } from '../../features/auth/auth.api'
+import type { OrgMembership, Workspace } from '../../features/auth/auth.schema'
+import { persistLastWorkspace } from '../../features/auth/auth-workspace'
 import { EigenCoreMark } from '../brand/eigencore-mark'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { setWorkspaceId } from '../../lib/api-client'
+import { Skeleton } from '../ui/skeleton'
 import { ThemeToggle } from './theme-toggle'
 import { navGroups } from './nav'
 
 export function AppShell() {
   const { orgSlug, workspaceSlug } = useParams({ from: '/dashboard/$orgSlug/$workspaceSlug' })
-  setWorkspaceId(workspaceSlug)
+  const navigate = useNavigate()
+  const { currentOrg, currentRole, currentWorkspace, isAdmin, isAuthenticated, isLoading, me, user } = useAuth()
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false)
   const workspaceMenuRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (isLoading) return
+    if (!isAuthenticated) {
+      window.location.assign(`/login?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`)
+      return
+    }
+    if (!currentOrg || !currentWorkspace) return
+    setWorkspaceId(currentWorkspace.id)
+    persistLastWorkspace(currentOrg.slug, currentWorkspace.id)
+    if (currentOrg.slug !== orgSlug || currentWorkspace.id !== workspaceSlug) {
+      void navigate({ params: { orgSlug: currentOrg.slug, workspaceSlug: currentWorkspace.id }, replace: true, to: '/dashboard/$orgSlug/$workspaceSlug' })
+    }
+  }, [currentOrg, currentWorkspace, isAuthenticated, isLoading, navigate, orgSlug, workspaceSlug])
 
   useEffect(() => {
     if (!workspaceMenuOpen) return
@@ -29,9 +49,13 @@ export function AppShell() {
     return () => window.removeEventListener('pointerdown', handlePointerDown)
   }, [workspaceMenuOpen])
 
+  if (isLoading || !isAuthenticated || !user || !me || !currentOrg || !currentWorkspace) {
+    return <ShellFallback />
+  }
+
   return (
     <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-      <Sidebar orgSlug={orgSlug} workspaceSlug={workspaceSlug} />
+      <Sidebar currentOrg={currentOrg} currentWorkspace={currentWorkspace} isAdmin={isAdmin} userName={user.name} userEmail={user.email} />
       {mobileNavOpen ? (
         <div className="fixed inset-0 z-40 lg:hidden">
           <button
@@ -42,9 +66,12 @@ export function AppShell() {
           />
           <Sidebar
             className="z-50 block shadow-2xl"
+            currentOrg={currentOrg}
+            currentWorkspace={currentWorkspace}
+            isAdmin={isAdmin}
             onNavigate={() => setMobileNavOpen(false)}
-            orgSlug={orgSlug}
-            workspaceSlug={workspaceSlug}
+            userEmail={user.email}
+            userName={user.name}
           />
         </div>
       ) : null}
@@ -70,14 +97,16 @@ export function AppShell() {
               {workspaceMenuOpen ? (
                 <WorkspaceSwitcherPanel
                   onClose={() => setWorkspaceMenuOpen(false)}
-                  orgSlug={orgSlug}
-                  workspaceSlug={workspaceSlug}
+                  currentOrg={currentOrg}
+                  currentWorkspace={currentWorkspace}
+                  isAdmin={isAdmin}
+                  orgs={me.orgs}
                 />
               ) : null}
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Badge>Production-ready UI shell</Badge>
+            <Badge>{currentRole}</Badge>
             <ThemeToggle />
           </div>
         </header>
@@ -91,14 +120,21 @@ export function AppShell() {
 
 type SidebarProps = {
   className?: string
+  currentOrg: OrgMembership
+  currentWorkspace: Workspace
+  isAdmin: boolean
   onNavigate?: () => void
-  orgSlug: string
-  workspaceSlug: string
+  userEmail: string
+  userName: string
 }
 
-function Sidebar({ className = 'hidden lg:block', onNavigate, orgSlug, workspaceSlug }: SidebarProps) {
+function Sidebar({ className = 'hidden lg:block', currentOrg, currentWorkspace, isAdmin, onNavigate, userEmail, userName }: SidebarProps) {
   const [accountOpen, setAccountOpen] = useState(false)
   const accountMenuRef = useRef<HTMLDivElement>(null)
+  const navItems = navGroups.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => isAdmin || item.path !== 'channels'),
+  })).filter((group) => group.items.length > 0)
 
   useEffect(() => {
     if (!accountOpen) return
@@ -119,7 +155,7 @@ function Sidebar({ className = 'hidden lg:block', onNavigate, orgSlug, workspace
         <EigenCoreMark showWordmark />
       </div>
       <div className="absolute bottom-20 top-14 left-0 right-0 space-y-4 overflow-y-auto px-2.5 py-4">
-        {navGroups.map((group) => (
+        {navItems.map((group) => (
           <nav key={group.label} aria-label={group.label} className="space-y-0.5">
             <div className="px-2 pb-1 font-mono text-[9px] uppercase tracking-[0.18em] text-[var(--muted-foreground)]">
               {group.label}
@@ -135,7 +171,7 @@ function Sidebar({ className = 'hidden lg:block', onNavigate, orgSlug, workspace
                   className="flex items-center gap-2.5 rounded-[var(--radius)] border border-transparent px-2.5 py-1.5 text-sm text-[var(--muted)] hover:bg-[var(--primary-soft)] hover:text-[var(--foreground)]"
                   key={item.path}
                   onClick={onNavigate}
-                  params={{ orgSlug, workspaceSlug }}
+                  params={{ orgSlug: currentOrg.slug, workspaceSlug: currentWorkspace.id }}
                   to={item.to}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -147,18 +183,18 @@ function Sidebar({ className = 'hidden lg:block', onNavigate, orgSlug, workspace
         ))}
       </div>
       <div className="absolute bottom-0 left-0 right-0 border-t border-[var(--border)] bg-[var(--card)] p-2" ref={accountMenuRef}>
-        {accountOpen ? <AccountPanel orgSlug={orgSlug} workspaceSlug={workspaceSlug} /> : null}
+        {accountOpen ? <AccountPanel currentOrg={currentOrg} currentWorkspace={currentWorkspace} isAdmin={isAdmin} userEmail={userEmail} userName={userName} /> : null}
         <button
           className="flex w-full items-center gap-2.5 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)] p-2 text-left hover:bg-[var(--primary-soft)]"
           onClick={() => setAccountOpen((open) => !open)}
           type="button"
         >
           <div className="flex h-8 w-8 items-center justify-center rounded-[var(--radius)] bg-[var(--primary-soft)] text-xs font-semibold text-[var(--accent)]">
-            AR
+              {getInitials(userName)}
           </div>
           <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-medium leading-5 text-[var(--foreground)]">Alejandro R.</div>
-            <div className="truncate text-xs text-[var(--muted)]">Platform Admin</div>
+            <div className="truncate text-sm font-medium leading-5 text-[var(--foreground)]">{userName}</div>
+            <div className="truncate text-xs text-[var(--muted)]">{currentOrg.role}</div>
           </div>
           <ChevronDown className={`h-3.5 w-3.5 text-[var(--muted)] transition-transform ${accountOpen ? 'rotate-180' : ''}`} />
         </button>
@@ -167,14 +203,22 @@ function Sidebar({ className = 'hidden lg:block', onNavigate, orgSlug, workspace
   )
 }
 
-function WorkspaceSwitcherPanel({ onClose, orgSlug, workspaceSlug }: { onClose: () => void; orgSlug: string; workspaceSlug: string }) {
+function WorkspaceSwitcherPanel({ currentOrg, currentWorkspace, isAdmin, onClose, orgs }: { currentOrg: OrgMembership; currentWorkspace: Workspace; isAdmin: boolean; onClose: () => void; orgs: OrgMembership[] }) {
   const navigate = useNavigate()
 
   const handleOpenSettings = async (target: 'workspace' | 'organization') => {
+    if (!isAdmin) return
     await navigate({
-      params: { orgSlug, workspaceSlug },
+      params: { orgSlug: currentOrg.slug, workspaceSlug: currentWorkspace.id },
       to: target === 'workspace' ? '/dashboard/$orgSlug/$workspaceSlug/workspace-settings' : '/dashboard/$orgSlug/$workspaceSlug/organization-settings',
     })
+    onClose()
+  }
+
+  const handleSelectWorkspace = async (org: OrgMembership, workspace: Workspace) => {
+    persistLastWorkspace(org.slug, workspace.id)
+    setWorkspaceId(workspace.id)
+    await navigate({ params: { orgSlug: org.slug, workspaceSlug: workspace.id }, to: '/dashboard/$orgSlug/$workspaceSlug' })
     onClose()
   }
 
@@ -184,54 +228,80 @@ function WorkspaceSwitcherPanel({ onClose, orgSlug, workspaceSlug }: { onClose: 
         <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--muted)]">Current workspace</div>
         <div className="mt-2 flex items-center justify-between gap-3">
           <div>
-            <div className="text-sm font-semibold text-[var(--foreground)]">{workspaceSlug}</div>
-            <div className="mt-1 text-xs text-[var(--muted)]">{orgSlug} / {workspaceSlug}</div>
+            <div className="text-sm font-semibold text-[var(--foreground)]">{currentWorkspace.name}</div>
+            <div className="mt-1 text-xs text-[var(--muted)]">{currentOrg.slug} / {currentWorkspace.id}</div>
           </div>
-          <Badge>route scoped</Badge>
+          <Badge>{currentOrg.role}</Badge>
         </div>
       </div>
 
-      <div className="p-3 text-sm leading-6 text-[var(--muted)]">
-        Workspace listing is waiting on the organizations/workspaces API contract. Until then, API calls use this route workspace as
-        <span className="font-mono text-[var(--foreground)]"> X-Workspace-ID</span>.
+      <div className="max-h-64 overflow-y-auto p-2">
+        {orgs.map((org) => (
+          <div className="space-y-1 py-1" key={org.id}>
+            <div className="px-2 py-1 font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--muted)]">{org.name}</div>
+            {org.workspaces.map((workspace) => (
+              <button
+                className="flex w-full items-center justify-between rounded-[var(--radius)] px-2 py-2 text-left text-sm hover:bg-[var(--primary-soft)]"
+                key={workspace.id}
+                onClick={() => void handleSelectWorkspace(org, workspace)}
+                type="button"
+              >
+                <span>{workspace.name}</span>
+                {org.slug === currentOrg.slug && workspace.id === currentWorkspace.id ? <Badge>current</Badge> : null}
+              </button>
+            ))}
+          </div>
+        ))}
       </div>
 
       <div className="grid gap-2 border-t border-[var(--border)] p-2">
-        <Button className="w-full justify-start whitespace-normal text-left" onClick={() => void handleOpenSettings('workspace')} size="sm" variant="secondary">Workspace settings</Button>
-        <Button className="w-full justify-start whitespace-normal text-left" onClick={() => void handleOpenSettings('organization')} size="sm" variant="secondary">Org settings</Button>
+        <Button className="w-full justify-start whitespace-normal text-left" disabled={!isAdmin} onClick={() => void handleOpenSettings('workspace')} size="sm" variant="secondary">Workspace settings</Button>
+        <Button className="w-full justify-start whitespace-normal text-left" disabled={!isAdmin} onClick={() => void handleOpenSettings('organization')} size="sm" variant="secondary">Org settings</Button>
       </div>
     </div>
   )
 }
 
-function AccountPanel({ orgSlug, workspaceSlug }: { orgSlug: string; workspaceSlug: string }) {
+function AccountPanel({ currentOrg, currentWorkspace, isAdmin, userEmail, userName }: { currentOrg: OrgMembership; currentWorkspace: Workspace; isAdmin: boolean; userEmail: string; userName: string }) {
   const navigate = useNavigate()
+  const logout = useLogout()
 
   const handleOpenOrganizationSettings = async () => {
+    if (!isAdmin) return
     await navigate({
-      params: { orgSlug, workspaceSlug },
+      params: { orgSlug: currentOrg.slug, workspaceSlug: currentWorkspace.id },
       to: '/dashboard/$orgSlug/$workspaceSlug/organization-settings',
     })
+  }
+
+  const handleLogout = async () => {
+    try {
+      await logout.mutateAsync()
+      toast.success('Logged out')
+      await navigate({ replace: true, to: '/login' })
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not log out')
+    }
   }
 
   return (
     <div className="absolute bottom-[calc(100%+0.5rem)] left-2 right-2 z-20 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] p-1.5 shadow-2xl">
       <div className="border-b border-[var(--border)] p-2.5">
-        <div className="text-sm font-semibold text-[var(--foreground)]">Alejandro R.</div>
-        <div className="mt-1 text-xs text-[var(--muted)]">alejandro@eigencore.ai</div>
+        <div className="text-sm font-semibold text-[var(--foreground)]">{userName}</div>
+        <div className="mt-1 text-xs text-[var(--muted)]">{userEmail}</div>
         <div className="mt-2 flex flex-wrap gap-1.5">
-          <Badge>{orgSlug}</Badge>
-          <Badge>{workspaceSlug}</Badge>
+          <Badge>{currentOrg.slug}</Badge>
+          <Badge>{currentWorkspace.name}</Badge>
         </div>
       </div>
       <div className="py-1.5">
         <AccountAction icon={UserRound} label="Profile" onClick={() => toast.info('Profile settings opened')} />
         <AccountAction icon={Settings} label="User preferences" onClick={() => toast.info('User preferences opened')} />
-        <AccountAction icon={Building2} label="Switch workspace" onClick={() => toast.info('Workspace switcher opened')} />
-        <AccountAction icon={ShieldCheck} label="Organization settings" onClick={() => void handleOpenOrganizationSettings()} />
+        <AccountAction icon={Building2} label="Switch workspace" onClick={() => toast.info('Use the workspace menu in the header')} />
+        <AccountAction disabled={!isAdmin} icon={ShieldCheck} label="Organization settings" onClick={() => void handleOpenOrganizationSettings()} />
       </div>
       <div className="border-t border-[var(--border)] pt-1.5">
-        <AccountAction danger icon={LogOut} label="Log out" onClick={() => toast.success('Logged out mock action')} />
+        <AccountAction danger disabled={logout.isPending} icon={LogOut} label="Log out" onClick={() => void handleLogout()} />
       </div>
     </div>
   )
@@ -239,18 +309,21 @@ function AccountPanel({ orgSlug, workspaceSlug }: { orgSlug: string; workspaceSl
 
 function AccountAction({
   danger = false,
+  disabled = false,
   icon: Icon,
   label,
   onClick,
 }: {
   danger?: boolean
+  disabled?: boolean
   icon: typeof UserRound
   label: string
   onClick: () => void
 }) {
   return (
     <button
-      className={`flex w-full items-center gap-2.5 rounded-[var(--radius)] px-2.5 py-1.5 text-left text-sm hover:bg-[var(--primary-soft)] ${danger ? 'text-[var(--danger)]' : 'text-[var(--muted)] hover:text-[var(--foreground)]'}`}
+      className={`flex w-full items-center gap-2.5 rounded-[var(--radius)] px-2.5 py-1.5 text-left text-sm hover:bg-[var(--primary-soft)] disabled:pointer-events-none disabled:opacity-50 ${danger ? 'text-[var(--danger)]' : 'text-[var(--muted)] hover:text-[var(--foreground)]'}`}
+      disabled={disabled}
       onClick={onClick}
       type="button"
     >
@@ -258,4 +331,20 @@ function AccountAction({
       {label}
     </button>
   )
+}
+
+function ShellFallback() {
+  return (
+    <div className="min-h-screen bg-[var(--background)] p-6 text-[var(--foreground)]">
+      <div className="mx-auto max-w-5xl space-y-4">
+        <Skeleton className="h-12 w-64" />
+        <Skeleton className="h-96 w-full" />
+      </div>
+    </div>
+  )
+}
+
+function getInitials(name: string): string {
+  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('')
+  return initials || 'U'
 }

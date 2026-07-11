@@ -20,6 +20,7 @@ describe('apiRequest', () => {
     const request = fetchMock.mock.calls[0]
     expect(request?.[0]).toBe('http://localhost:18080/api/v1/example')
     expect(request?.[1]?.headers).toBeInstanceOf(Headers)
+    expect(request?.[1]?.credentials).toBe('include')
     const headers = request?.[1]?.headers as Headers
     expect(headers.get('X-Workspace-ID')).toBe('support-lab')
     expect(headers.get('X-Actor-ID')).toBe('local-dev')
@@ -58,5 +59,35 @@ describe('apiRequest', () => {
 
     await expect(apiRequest('/api/v1/agents', { responseSchema: z.array(z.never()) })).rejects.toBeInstanceOf(ApiError)
     await expect(apiRequest('/api/v1/agents', { responseSchema: z.array(z.never()) })).rejects.toMatchObject({ kind: 'network' })
+  })
+
+  it('redirects unauthorized domain requests to login with the return path', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 })),
+    )
+    const assign = vi.fn()
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { assign, pathname: '/dashboard/eigencore/default/agents', search: '?q=agents' },
+    })
+
+    await expect(apiRequest('/api/v1/agents', { responseSchema: z.array(z.never()) })).rejects.toMatchObject({ status: 401 })
+    expect(assign).toHaveBeenCalledWith('/login?returnTo=%2Fdashboard%2Feigencore%2Fdefault%2Fagents%3Fq%3Dagents')
+  })
+
+  it('can suppress unauthorized redirects for auth bootstrap requests', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 })),
+    )
+    const assign = vi.fn()
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { assign, pathname: '/login', search: '' },
+    })
+
+    await expect(apiRequest('/api/v1/auth/me', { responseSchema: z.never(), suppressUnauthorizedRedirect: true })).rejects.toMatchObject({ status: 401 })
+    expect(assign).not.toHaveBeenCalled()
   })
 })

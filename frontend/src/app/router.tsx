@@ -9,10 +9,12 @@ import {
   ContactsRoutePage,
   DashboardRoutePage,
   KnowledgeBasesRoutePage,
+  LoginRoutePage,
   McpServersRoutePage,
   OcrRoutePage,
   OrganizationSettingsRoutePage,
   PromptsRoutePage,
+  RegisterRoutePage,
   SkillsRoutePage,
   ToolsRoutePage,
   WorkspaceSettingsRoutePage,
@@ -26,6 +28,18 @@ const dashboardRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/dashboard/$orgSlug/$workspaceSlug',
   component: AppShell,
+})
+
+const loginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/login',
+  component: LoginRoutePage,
+})
+
+const registerRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/register',
+  component: RegisterRoutePage,
 })
 
 const dashboardIndexRoute = createRoute({
@@ -122,6 +136,8 @@ const indexRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
+  loginRoute,
+  registerRoute,
   dashboardRoute.addChildren([
     dashboardIndexRoute,
     agentsRoute,

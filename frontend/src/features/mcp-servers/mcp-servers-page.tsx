@@ -30,7 +30,6 @@ const transportOptions: Array<{ label: string; value: TransportFilter }> = [
   { label: 'All transports', value: 'all' },
   { label: 'HTTP', value: 'http' },
   { label: 'SSE', value: 'sse' },
-  { label: 'STDIO', value: 'stdio' },
 ]
 
 const statusClassName: Record<McpServerStatus, string> = {
@@ -169,7 +168,7 @@ function McpServerDrawer({ onClose, onEdit, server }: { onClose: () => void; onE
       {server ? (
         <div className="space-y-6">
           <div><div className="flex flex-wrap gap-2"><Badge className={statusClassName[server.status]}>{server.status}</Badge><Badge>{server.transport}</Badge><Badge>{server.authMode}</Badge></div><p className="mt-4 text-sm leading-6 text-[var(--muted)]">{server.description}</p></div>
-          <div className="grid gap-3 sm:grid-cols-2"><DetailItem label="Owner" value={server.owner} /><DetailItem label="Tools" value={String(server.toolCount)} /><DetailItem label="Heartbeat" value={new Date(server.lastHeartbeatAt).toLocaleString()} /></div>
+          <div className="grid gap-3 sm:grid-cols-2"><DetailItem label="Owner" value={server.owner} /><DetailItem label="Tools" value={String(server.toolCount)} /><DetailItem label="Heartbeat" value={server.lastHeartbeatAt ? new Date(server.lastHeartbeatAt).toLocaleString() : 'Never'} /></div>
           <DetailBlock title="Endpoint" value={server.endpoint} />
           <TagSection items={server.agents} title="Linked agents" />
           <TagSection items={server.tags} title="Tags" />
@@ -230,7 +229,7 @@ function McpServerFormDrawer({ onClose, open, server }: { onClose: () => void; o
           <Field label="Owner"><Input required onChange={(event) => setFormState({ ...formState, owner: event.target.value })} value={formState.owner} /></Field>
           <Field label="Tools"><Input min="0" onChange={(event) => setFormState({ ...formState, toolCount: Number(event.target.value) })} type="number" value={formState.toolCount} /></Field>
           <Field label="Status"><Select onChange={(event) => setFormState({ ...formState, status: event.target.value as McpServerStatus })} value={formState.status}><option value="healthy">Healthy</option><option value="degraded">Degraded</option><option value="offline">Offline</option><option value="draft">Draft</option></Select></Field>
-          <Field label="Transport"><Select onChange={(event) => setFormState({ ...formState, transport: event.target.value as McpServerTransport })} value={formState.transport}><option value="http">HTTP</option><option value="sse">SSE</option><option value="stdio">STDIO</option></Select></Field>
+          <Field label="Transport"><Select onChange={(event) => setFormState({ ...formState, transport: event.target.value as McpServerTransport })} value={formState.transport}><option value="http">HTTP</option><option value="sse">SSE</option></Select></Field>
           <Field label="Auth"><Select onChange={(event) => setFormState({ ...formState, authMode: event.target.value as McpServerAuth })} value={formState.authMode}><option value="none">None</option><option value="api_key">API key</option><option value="oauth">OAuth</option><option value="service_account">Service account</option></Select></Field>
         </div>
         <Field label="Agents"><Input onChange={(event) => setFormState({ ...formState, agents: event.target.value })} value={formState.agents} /></Field>

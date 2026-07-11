@@ -45,7 +45,10 @@ export const KnowledgeBaseDocumentApiSchema = z.object({
   knowledgeBaseId: z.string(),
   mimeType: z.string(),
   sourceUri: z.string(),
-  status: z.enum(['pending', 'indexed', 'failed']),
+  chunkCount: z.number(),
+  errorMessage: z.string().nullable(),
+  sourceType: z.enum(['text', 'url', 'file']),
+  status: z.enum(['pending', 'processing', 'ready', 'failed', 'dead_lettered']),
   title: z.string(),
   updatedAt: z.string(),
 })
