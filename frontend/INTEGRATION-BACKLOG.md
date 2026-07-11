@@ -26,7 +26,7 @@ Source of truth: `docs/api-contracts.md`. Do not consume endpoints until documen
 - Skills: documented CRUD endpoints are integrated; responses are Zod-parsed and transformed into the existing UI shape.
 - Channels: documented CRUD endpoints are integrated; nullable event timestamps are normalized for the existing UI.
 - MCP servers: documented CRUD endpoints are integrated; nullable heartbeat timestamps are normalized for the existing UI.
-- Knowledge bases: documented storage CRUD and document list/create/delete endpoints are integrated. Vector search and ingestion remain blocked until documented.
+- Knowledge bases: documented CRUD, per-KB RAG config, document list/create/delete with processing-state polling, and hybrid/semantic/keyword search are integrated.
 - Contacts: documented CRUD endpoints are integrated, including `phone` and backend `consent` mapped to the existing UI consent field.
 - Audit logs: global `GET /api/v1/audit-events` feed is integrated with documented filters for `resource_type`, `action`, and `limit`.
 - Auth: login, bootstrap register, logout, `/auth/me`, route guarding, real account menu, role-aware channel/settings UI, and real workspace selection from org memberships are integrated.
@@ -35,6 +35,5 @@ Source of truth: `docs/api-contracts.md`. Do not consume endpoints until documen
 ## Contract-blocked
 
 - Dashboard stats: dashboard/stat endpoints are not documented; keep existing mock behavior.
-- Knowledge base vector search and async ingestion controls are now documented; RAG/search UI integration is pending.
 - MCP test/discover endpoints are documented in the MCP section, but the Not implemented section still lists MCP test/discover. Treat as blocked until the contract is internally consistent.
 - Channel webhook ingestion endpoints are not documented; do not consume channel events beyond the documented channel metadata fields.

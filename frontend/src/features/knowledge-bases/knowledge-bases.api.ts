@@ -5,11 +5,14 @@ import {
   KnowledgeBaseApiSchema,
   KnowledgeBaseDocumentApiSchema,
   KnowledgeBaseFormSchema,
+  KnowledgeBaseSearchResponseSchema,
   KnowledgeBaseSchema,
   type KnowledgeBase,
   type KnowledgeBaseApi,
   type KnowledgeBaseDocumentApi,
   type KnowledgeBaseFormValues,
+  type KnowledgeBaseSearchMode,
+  type KnowledgeBaseSearchResponse,
   type KnowledgeBaseSource,
   type KnowledgeBaseStatus,
 } from './knowledge-base.schema'
@@ -29,7 +32,15 @@ type CreateKnowledgeBaseDocumentValues = {
   content?: string
   mimeType?: string
   sourceUri?: string
+  sourceType?: 'text' | 'url' | 'file'
   title: string
+}
+
+type SearchKnowledgeBaseValues = {
+  efSearch?: number
+  mode: KnowledgeBaseSearchMode
+  query: string
+  topK: number
 }
 
 async function createKnowledgeBase(values: KnowledgeBaseFormValues): Promise<KnowledgeBase> {
@@ -87,6 +98,14 @@ async function createKnowledgeBaseDocument(knowledgeBaseId: string, values: Crea
   })
 }
 
+async function searchKnowledgeBase(knowledgeBaseId: string, values: SearchKnowledgeBaseValues): Promise<KnowledgeBaseSearchResponse> {
+  return apiRequest(`/api/v1/knowledge-bases/${knowledgeBaseId}/search`, {
+    body: values,
+    method: 'POST',
+    responseSchema: KnowledgeBaseSearchResponseSchema,
+  })
+}
+
 async function deleteKnowledgeBaseDocument(knowledgeBaseId: string, documentId: string): Promise<void> {
   await apiRequest(`/api/v1/knowledge-bases/${knowledgeBaseId}/documents/${documentId}`, {
     method: 'DELETE',
@@ -98,8 +117,14 @@ export function fromKnowledgeBaseApi(knowledgeBase: KnowledgeBaseApi): Knowledge
   return KnowledgeBaseSchema.parse({
     agents: knowledgeBase.agentIds,
     chunkCount: knowledgeBase.chunkCount,
+    chunkOverlap: knowledgeBase.chunkOverlap,
+    chunkSize: knowledgeBase.chunkSize,
     description: knowledgeBase.description,
+    documentCount: knowledgeBase.documentCount,
+    embeddingDims: knowledgeBase.embeddingDims,
     embeddingModel: knowledgeBase.embeddingModel,
+    embeddingProvider: knowledgeBase.embeddingProvider,
+    ftsLanguage: knowledgeBase.ftsLanguage,
     id: knowledgeBase.id,
     lastIndexedAt: knowledgeBase.lastIndexedAt ?? '',
     name: knowledgeBase.name,
@@ -115,7 +140,12 @@ function toBackendPayload(values: KnowledgeBaseFormValues) {
   return {
     agentIds: values.agents,
     description: values.description,
+    chunkOverlap: values.chunkOverlap,
+    chunkSize: values.chunkSize,
+    embeddingDims: values.embeddingDims,
     embeddingModel: values.embeddingModel,
+    embeddingProvider: values.embeddingProvider,
+    ftsLanguage: values.ftsLanguage,
     name: values.name,
     owner: values.owner,
     source: values.source,
@@ -133,6 +163,7 @@ export function useKnowledgeBaseDocuments(knowledgeBaseId: string | null) {
     enabled: Boolean(knowledgeBaseId),
     queryFn: () => fetchKnowledgeBaseDocuments(knowledgeBaseId ?? ''),
     queryKey: ['knowledge-base-documents', getWorkspaceId(), knowledgeBaseId],
+    refetchInterval: (query) => query.state.data?.some((document) => document.status === 'pending' || document.status === 'processing') ? 3000 : false,
   })
 }
 
@@ -173,5 +204,11 @@ export function useDeleteKnowledgeBaseDocument() {
       await queryClient.invalidateQueries({ queryKey: ['knowledge-base-documents', getWorkspaceId(), variables.knowledgeBaseId] })
       await queryClient.invalidateQueries({ queryKey: ['knowledge-bases'] })
     },
+  })
+}
+
+export function useSearchKnowledgeBase() {
+  return useMutation({
+    mutationFn: ({ knowledgeBaseId, values }: { knowledgeBaseId: string; values: SearchKnowledgeBaseValues }) => searchKnowledgeBase(knowledgeBaseId, values),
   })
 }
