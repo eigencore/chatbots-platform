@@ -1,0 +1,244 @@
+package chat
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/aleon/chatbots-platform/backend/internal/agents"
+	"github.com/aleon/chatbots-platform/backend/internal/id"
+	"github.com/aleon/chatbots-platform/backend/internal/llmruntime"
+	"github.com/aleon/chatbots-platform/backend/internal/llmtrace"
+	"github.com/aleon/chatbots-platform/backend/internal/toolexec"
+)
+
+// Emitter receives stream events (api-contracts.md § SSE stream). Handlers
+// adapt it to SSE; tests capture events directly.
+type Emitter func(event string, payload any)
+
+// Loop runs the agent conversation loop: LLM step → tool execution → repeat,
+// up to the agent version's maxSteps. Golden rule honored throughout: every
+// DB access is a per-statement pool call, never held across provider calls.
+type Loop struct {
+	repo      Repository
+	agents    agents.Repository
+	providers llmruntime.ProviderSet
+	executor  toolexec.Executor
+	trace     llmtrace.Recorder
+	logger    *slog.Logger
+}
+
+func NewLoop(repo Repository, agentsRepo agents.Repository, providers llmruntime.ProviderSet,
+	executor toolexec.Executor, trace llmtrace.Recorder, logger *slog.Logger) Loop {
+	return Loop{repo: repo, agents: agentsRepo, providers: providers, executor: executor, trace: trace, logger: logger}
+}
+
+const defaultMaxSteps = 10
+
+// Run executes the loop for a conversation whose newest message is the
+// just-persisted user message. Returns an error only for terminal failures
+// (the caller emits it as an `error` event).
+func (l Loop) Run(ctx context.Context, conversation Conversation, emit Emitter) error {
+	agent, err := l.agents.Get(ctx, conversation.WorkspaceID, conversation.AgentID)
+	if err != nil {
+		return fmt.Errorf("load agent: %w", err)
+	}
+	version := agent.LatestVersion
+	if version.ModelID == "" {
+		return fmt.Errorf("agent %q has no model configured", agent.Slug)
+	}
+	provider, err := l.providers.For(version.ModelID)
+	if err != nil {
+		return err
+	}
+
+	system := ""
+	if version.PromptRef != "" {
+		system, err = l.repo.PromptTemplate(ctx, conversation.WorkspaceID, version.PromptRef, version.PromptVersion)
+		if err != nil {
+			return fmt.Errorf("resolve prompt %q: %w", version.PromptRef, err)
+		}
+	}
+
+	toolSpecs, err := l.repo.AgentTools(ctx, version.ID)
+	if err != nil {
+		return fmt.Errorf("load agent tools: %w", err)
+	}
+	toolDefs := make([]llmruntime.ToolDef, 0, len(toolSpecs))
+	specBySlug := make(map[string]AgentToolSpec, len(toolSpecs))
+	for _, spec := range toolSpecs {
+		toolDefs = append(toolDefs, llmruntime.ToolDef{
+			Name:        spec.Slug,
+			Description: spec.Description,
+			InputSchema: spec.InputSchemaJSON,
+		})
+		specBySlug[spec.Slug] = spec
+	}
+
+	history, err := l.repo.History(ctx, conversation.WorkspaceID, conversation.ID)
+	if err != nil {
+		return err
+	}
+
+	maxSteps := version.MaxSteps
+	if maxSteps <= 0 {
+		maxSteps = defaultMaxSteps
+	}
+
+	for step := 0; step < maxSteps; step++ {
+		messageID, err := id.New("msg")
+		if err != nil {
+			return err
+		}
+		emit("message_start", map[string]any{"id": messageID, "role": "assistant", "model": version.ModelID})
+
+		request := llmruntime.ChatRequest{
+			ModelID:     version.ModelID,
+			System:      system,
+			Messages:    history,
+			Tools:       toolDefs,
+			Temperature: version.Temperature,
+		}
+
+		// No DB connection is held here: the repository uses per-statement
+		// pool calls, so the provider stream owns the wall-clock alone.
+		started := time.Now()
+		result, chatErr := provider.Chat(ctx, request, func(event llmruntime.StreamEvent) {
+			switch event.Type {
+			case "text_delta":
+				emit("text_delta", map[string]any{"delta": event.Delta})
+			case "tool_use_start":
+				emit("tool_use_start", map[string]any{"id": event.ToolUseID, "name": event.ToolName})
+			}
+		})
+		latency := time.Since(started)
+
+		costUSD := l.trace.RecordOrLog(ctx, llmtrace.Call{
+			WorkspaceID:    conversation.WorkspaceID,
+			ConversationID: &conversation.ID,
+			AgentID:        &conversation.AgentID,
+			Provider:       provider.ID(),
+			Model:          version.ModelID,
+			Latency:        latency,
+			InputTokens:    result.InputTokens,
+			OutputTokens:   result.OutputTokens,
+			Error:          chatErr,
+		})
+		if chatErr != nil {
+			return fmt.Errorf("%s: %w", provider.ID(), chatErr)
+		}
+		emit("usage", map[string]any{
+			"model":        version.ModelID,
+			"inputTokens":  result.InputTokens,
+			"outputTokens": result.OutputTokens,
+			"costUsd":      costUSD,
+		})
+
+		stopReason := result.StopReason
+		if _, err := l.repo.AppendMessage(ctx, conversation.ID, messageID, "assistant",
+			result.Parts, &version.ModelID, &stopReason, &result.InputTokens, &result.OutputTokens); err != nil {
+			return fmt.Errorf("persist assistant message: %w", err)
+		}
+		emit("message_end", map[string]any{"id": messageID, "stopReason": stopReason})
+		history = append(history, llmruntime.Message{Role: "assistant", Parts: result.Parts})
+
+		toolUses := toolUseParts(result.Parts)
+		if len(toolUses) == 0 {
+			return nil
+		}
+
+		resultParts := make([]llmruntime.Part, 0, len(toolUses))
+		for _, use := range toolUses {
+			part := l.executeTool(ctx, conversation, specBySlug, use)
+			emit("tool_result", map[string]any{
+				"toolUseId": part.ToolUseID,
+				"name":      use.Name,
+				"input":     json.RawMessage(use.Input),
+				"content":   json.RawMessage(part.Content),
+				"isError":   part.IsError,
+			})
+			resultParts = append(resultParts, part)
+		}
+		if _, err := l.repo.AppendMessage(ctx, conversation.ID, "", "tool", resultParts, nil, nil, nil, nil); err != nil {
+			return fmt.Errorf("persist tool message: %w", err)
+		}
+		history = append(history, llmruntime.Message{Role: "tool", Parts: resultParts})
+	}
+	return fmt.Errorf("conversation stopped after %d steps without a final response", maxSteps)
+}
+
+func toolUseParts(parts []llmruntime.Part) []llmruntime.Part {
+	uses := make([]llmruntime.Part, 0)
+	for _, part := range parts {
+		if part.Type == "tool_use" {
+			uses = append(uses, part)
+		}
+	}
+	return uses
+}
+
+// executeTool runs one tool call through toolexec (audited in tool_runs) and
+// always returns a tool_result part — errors become isError results the
+// model can react to instead of terminal failures.
+func (l Loop) executeTool(ctx context.Context, conversation Conversation,
+	specs map[string]AgentToolSpec, use llmruntime.Part) llmruntime.Part {
+
+	part := llmruntime.Part{Type: "tool_result", ToolUseID: use.ID, Name: use.Name}
+
+	spec, ok := specs[use.Name]
+	if !ok {
+		part.IsError = true
+		part.Content = errorContent(fmt.Sprintf("tool %q is not available to this agent", use.Name))
+		return part
+	}
+
+	args := map[string]any{}
+	if len(use.Input) > 0 {
+		if err := json.Unmarshal(use.Input, &args); err != nil {
+			part.IsError = true
+			part.Content = errorContent("invalid tool arguments: " + err.Error())
+			return part
+		}
+	}
+
+	consumerType := "agent"
+	execution, err := l.executor.Execute(ctx, toolexec.ExecuteRequest{
+		WorkspaceID: conversation.WorkspaceID,
+		Version: toolexec.VersionSpec{
+			ID:                   spec.VersionID,
+			ToolSlug:             spec.Slug,
+			InvocationType:       spec.InvocationType,
+			InvocationConfigJSON: spec.InvocationJSON,
+			TimeoutMs:            spec.TimeoutMs,
+		},
+		Args:           args,
+		ConsumerType:   &consumerType,
+		ConsumerID:     &conversation.AgentID,
+		ConversationID: &conversation.ID,
+	})
+	if err != nil {
+		l.logger.Warn("tool execution failed", "tool", use.Name, "conversationId", conversation.ID, "error", err)
+		part.IsError = true
+		part.Content = errorContent(err.Error())
+		return part
+	}
+
+	encoded, err := json.Marshal(execution.Result)
+	if err != nil {
+		part.IsError = true
+		part.Content = errorContent("tool result is not serializable: " + err.Error())
+		return part
+	}
+	part.Content = encoded
+	return part
+}
+
+func errorContent(message string) json.RawMessage {
+	encoded, err := json.Marshal(map[string]string{"error": message})
+	if err != nil {
+		return json.RawMessage(`{"error":"tool execution failed"}`)
+	}
+	return encoded
+}

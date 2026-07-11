@@ -46,8 +46,8 @@ func NewWorkspace(t *testing.T, pool *pgxpool.Pool) string {
 	t.Cleanup(func() {
 		for _, table := range []string{
 			"audit_events", "contacts", "knowledge_bases", "mcp_servers", "channels", "skills",
-			"tool_runs", "ocr_runs", "ocr_bindings", "ocr_extractors", "prompt_audit_events",
-			"prompts", "tools", "agents",
+			"llm_calls", "conversations", "tool_runs", "ocr_runs", "ocr_bindings", "ocr_extractors",
+			"prompt_audit_events", "prompts", "tools", "agents",
 		} {
 			if _, err := pool.Exec(ctx, `DELETE FROM `+table+` WHERE workspace_id = $1`, wsID); err != nil {
 				t.Errorf("cleanup %s: %v", table, err)

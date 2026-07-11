@@ -9,16 +9,21 @@ import (
 	"github.com/aleon/chatbots-platform/backend/internal/audit"
 	"github.com/aleon/chatbots-platform/backend/internal/auth"
 	"github.com/aleon/chatbots-platform/backend/internal/channels"
+	"github.com/aleon/chatbots-platform/backend/internal/chat"
 	"github.com/aleon/chatbots-platform/backend/internal/config"
 	"github.com/aleon/chatbots-platform/backend/internal/contacts"
 	"github.com/aleon/chatbots-platform/backend/internal/health"
 	"github.com/aleon/chatbots-platform/backend/internal/knowledgebases"
 	"github.com/aleon/chatbots-platform/backend/internal/llm"
+	"github.com/aleon/chatbots-platform/backend/internal/llmruntime"
+	"github.com/aleon/chatbots-platform/backend/internal/llmtrace"
 	"github.com/aleon/chatbots-platform/backend/internal/mcpservers"
+	"github.com/aleon/chatbots-platform/backend/internal/nativetools"
 	"github.com/aleon/chatbots-platform/backend/internal/ocr"
 	"github.com/aleon/chatbots-platform/backend/internal/prompts"
 	"github.com/aleon/chatbots-platform/backend/internal/queue"
 	"github.com/aleon/chatbots-platform/backend/internal/skills"
+	"github.com/aleon/chatbots-platform/backend/internal/toolexec"
 	"github.com/aleon/chatbots-platform/backend/internal/tools"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -112,6 +117,35 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.
 
 	auditHandler := audit.NewHandler(pool, workspaceID)
 	mux.HandleFunc("GET /api/v1/audit-events", auditHandler.List)
+
+	// AI chat: streaming runs in this service by design (interactive latency;
+	// docs/DECISIONS-PENDING.md) with strict connection discipline in the loop.
+	var chatHandler *chat.Handler
+	if pool != nil {
+		providers := llmruntime.ProviderSet{
+			"anthropic": llmruntime.NewAnthropicProvider(),
+			"openai":    llmruntime.NewOpenAIProvider(),
+			"google":    llmruntime.NewGoogleProvider(),
+		}
+		executor := toolexec.NewExecutor(
+			toolexec.NewHTTPExecutor(false),
+			nativetools.DefaultRegistry(),
+			toolexec.NewRunRecorder(pool),
+			toolexec.UnconfiguredResolver{},
+		)
+		loop := chat.NewLoop(chat.NewRepository(pool), agents.NewRepository(pool), providers,
+			executor, llmtrace.NewRecorder(pool), logger)
+		chatHandler = chat.NewHandler(pool, workspaceID, loop, cfg.ChatStreamTimeout)
+	} else {
+		chatHandler = chat.NewHandler(nil, workspaceID, chat.Loop{}, cfg.ChatStreamTimeout)
+	}
+	mux.HandleFunc("GET /api/v1/conversations", chatHandler.List)
+	mux.HandleFunc("POST /api/v1/conversations", chatHandler.Create)
+	mux.HandleFunc("GET /api/v1/conversations/{id}", chatHandler.Get)
+	mux.HandleFunc("PATCH /api/v1/conversations/{id}", chatHandler.Update)
+	mux.HandleFunc("DELETE /api/v1/conversations/{id}", chatHandler.Delete)
+	mux.HandleFunc("GET /api/v1/conversations/{id}/messages", chatHandler.ListMessages)
+	mux.HandleFunc("POST /api/v1/conversations/{id}/messages", chatHandler.PostMessage)
 
 	// Session cookies must be Secure everywhere except plain-HTTP local dev.
 	secureCookies := cfg.AppEnv != "development"

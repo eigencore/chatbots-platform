@@ -18,6 +18,7 @@ type Config struct {
 	PromptGitRepoPath  string
 	RequestTimeout     time.Duration
 	WriteTimeout       time.Duration
+	ChatStreamTimeout  time.Duration
 
 	QueueDriver            string
 	QueueVisibilityTimeout time.Duration
@@ -104,6 +105,15 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("WORKER_POLL_INTERVAL_MS must be greater than 0")
 	}
 	cfg.WorkerPollInterval = time.Duration(pollMs) * time.Millisecond
+
+	chatStreamTimeoutMs, err := getEnvInt32("CHAT_STREAM_TIMEOUT_MS", 300_000)
+	if err != nil {
+		return Config{}, err
+	}
+	if chatStreamTimeoutMs < 1 {
+		return Config{}, fmt.Errorf("CHAT_STREAM_TIMEOUT_MS must be greater than 0")
+	}
+	cfg.ChatStreamTimeout = time.Duration(chatStreamTimeoutMs) * time.Millisecond
 
 	cfg.AuthMode = getEnv("AUTH_MODE", "disabled")
 	switch cfg.AuthMode {

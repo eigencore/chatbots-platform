@@ -466,6 +466,57 @@ UpsertContactRequest = {
 }
 ```
 
+## AI Chat (conversations, streaming, tracing)
+
+> Interactive chat with an agent: the agent version's model, prompt and tool capabilities drive an LLM loop with tool execution (`tool_runs` audited like every other invocation). Streaming lives in the `api` service as a deliberate exception to the api/worker split (interactive latency; see DECISIONS-PENDING). Every provider call is traced into `llm_calls` with tokens, latency and USD cost from `model_prices` (`costUsd` is `null` when no price row exists — never guessed).
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /api/v1/conversations` | — | `200` → `Conversation[]` |
+| `POST /api/v1/conversations` | `{agentId, title?}` | `201` → `Conversation` \| `400` unknown agent |
+| `GET /api/v1/conversations/{id}` | — | `200` → `Conversation` \| `404` |
+| `PATCH /api/v1/conversations/{id}` | `{title?, status?}` | `200` → `Conversation` \| `404` |
+| `DELETE /api/v1/conversations/{id}` | — | `200` → `{"status":"archived"}` \| `404` (soft delete) |
+| `GET /api/v1/conversations/{id}/messages` | — | `200` → `ChatMessage[]` (chronological) \| `404` |
+| `POST /api/v1/conversations/{id}/messages` | `{content}` | `200` → **SSE stream** (below) \| `404` \| `409` conversation archived |
+
+```ts
+Conversation = {
+  id: string, workspaceId: string, agentId: string, title: string,
+  status: string,            // "active" | "archived"
+  createdAt: string, updatedAt: string
+}
+ChatMessage = {
+  id: string, conversationId: string,
+  role: string,              // "user" | "assistant" | "tool"
+  contentJson: Part[],
+  model: string | null,      // assistant messages: "<provider>/<model>"
+  stopReason: string | null, // assistant messages: "end_turn" | "tool_use" | "max_tokens" | ...
+  inputTokens: number | null, outputTokens: number | null,
+  createdAt: string
+}
+Part =
+  | { type: "text", text: string }
+  | { type: "tool_use", id: string, name: string, input: unknown }
+  | { type: "tool_result", toolUseId: string, content: unknown, isError?: boolean }
+```
+
+### SSE stream (`POST /conversations/{id}/messages`)
+
+`Content-Type: text/event-stream`. The user message is persisted **before** the stream starts. Events (`event:` + `data:` JSON), with a `: heartbeat` comment every 15s:
+
+| Event | Data | Meaning |
+|---|---|---|
+| `message_start` | `{id, role: "assistant", model}` | an assistant message begins (one per LLM step) |
+| `text_delta` | `{delta}` | streamed text chunk |
+| `tool_use_start` | `{id, name}` | the model started calling a tool |
+| `tool_result` | `{toolUseId, name, input, content, isError}` | tool executed (also persisted as a `tool` message) |
+| `usage` | `{model, inputTokens, outputTokens, costUsd}` | per provider call, after it completes |
+| `message_end` | `{id, stopReason}` | assistant message persisted |
+| `error` | `{error}` | terminal failure; the stream closes after this |
+
+The loop runs up to the agent version's `maxSteps`: `assistant(tool_use) → tool_result → assistant(...)`. All messages are persisted as completed rows (no partials); reconnect by re-fetching `GET /messages`.
+
 ## Audit events (global)
 
 Read-only feed; rows are written server-side by domain mutations: agents, tools, ocr (extractors/bindings), skills, channels, mcp-servers, knowledge-bases, and contacts write on create/update/delete. Prompts keep their own dedicated audit endpoints (`/api/v1/prompts/{id}/audit`).
@@ -490,4 +541,4 @@ AuditEvent = {
 
 ## Not implemented (do not consume)
 
-ai-chat, KB vector search, channel webhook ingestion, MCP test/discover. Each will be documented here before its endpoints exist.
+KB vector search, channel webhook ingestion, MCP test/discover. Each will be documented here before its endpoints exist.

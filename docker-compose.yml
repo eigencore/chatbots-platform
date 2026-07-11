@@ -47,6 +47,10 @@ services:
       AUTH_MODE: ${AUTH_MODE:-disabled}
       AUTH_ALLOW_OPEN_SIGNUP: ${AUTH_ALLOW_OPEN_SIGNUP:-false}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      # LLM provider keys for AI chat streaming, from the git-ignored .env
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
     ports:
       - "18080:8080"
     volumes:

@@ -18,6 +18,18 @@ v1-lessons rule #3 makes timezone a workspace attribute but names no default. `U
 
 architecture.md §10 left goose vs golang-migrate open; the Phase 1 instructions chose golang-migrate. Wired as a `migrate` service (official image) that runs after Postgres is healthy and before the backend starts. In deploys it must run as a release step, not from the serving binary.
 
+### 2026-07-11 — Chat streaming lives in the `api` service
+
+architecture.md §3 says the api service "never calls LLMs" — chat streaming is the deliberate exception: SSE is interactive latency, not queue work, and routing it through the worker would add a queue hop plus a relay channel for no isolation gain at current scale. Mitigation of the v1 failure mode that motivated the rule: the loop (`internal/chat/loop.go`) never holds a DB connection or transaction across a provider call — every read/write is a per-statement pool call. Reverse: move the loop behind a `chat.turn` queue task and relay events; the Emitter abstraction already isolates transport.
+
+### 2026-07-11 — `llm_calls` reuses the existing `model_prices` (no `effective_from`)
+
+The Phase-2 spec sketched `model_prices(model_id, ..., effective_from)`, but migration 000006 already created the table with workspace overrides (v1-lessons rule #3). Reused as-is; price history via migration diffs instead of `effective_from` rows. Reverse: add the column and switch the cost query to `ORDER BY effective_from DESC`.
+
+### 2026-07-11 — LLM API keys from environment (per-org `secret_ref` pending)
+
+llmruntime providers read `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GOOGLE_API_KEY` from the environment, same as ocrexec. The per-organization Secret Manager path (architecture.md §6) stays open — needs the secrets resolver that tool `secret_ref` execution also waits on.
+
 ## Open (need a real decision)
 
 - **Prompts audit unification** — every domain (agents, tools, ocr, skills, channels, mcp-servers, knowledge-bases, contacts) writes to `audit_events`; prompts keep their own dedicated `prompt_audit_events` + git mirror. Decide whether prompts should dual-write to the global feed.

@@ -20,7 +20,8 @@ Minimal Go backend for `chatbots-platform`.
 | `DB_MAX_CONNS` | `5` | No | Maximum Postgres pool connections. |
 | `DB_STATEMENT_TIMEOUT_MS` | `10000` | No | Per-query `statement_timeout` set on every connection. |
 | `HTTP_REQUEST_TIMEOUT_MS` | `15000` | No | Per-request context timeout (api). |
-| `HTTP_WRITE_TIMEOUT_MS` | `30000` | No | `http.Server` WriteTimeout (api). |
+| `HTTP_WRITE_TIMEOUT_MS` | `30000` | No | `http.Server` WriteTimeout (api). Chat SSE responses clear it per-request. |
+| `CHAT_STREAM_TIMEOUT_MS` | `300000` | No | Max wall-clock for one chat SSE stream (exempt from the request timeout). |
 | `PROMPT_GIT_REPO_PATH` | `./data/prompt-git` | No | Local Git mirror path for prompt audit history. |
 | `AUTH_MODE` | `disabled` | No | `disabled` (interim X-Actor-* headers) or `required` (sessions + RBAC on every `/api/v1` route). |
 | `AUTH_ALLOW_OPEN_SIGNUP` | `false` | No | Allow `POST /auth/register` after the first (bootstrap) user. Invitations are the normal path. |
@@ -101,6 +102,7 @@ The full endpoint catalog with request/response shapes lives in `../docs/api-con
 - auth: local email+password (argon2id) behind a pluggable `IdentityProvider`, server-side sessions (cookie + Bearer), organizations/members/invitations, org-role RBAC enforced when `AUTH_MODE=required`
 - health (`/healthz`, `/readyz`) and the static LLM catalog (`/api/v1/llm/*`)
 - agents, tools, prompts, skills, channels, mcp-servers, knowledge-bases (storage CRUD; vector search deferred), contacts — full CRUD under `/api/v1/*`
+- AI chat: conversations + SSE streaming (`POST /api/v1/conversations/{id}/messages`) running the agent loop — model from the agent version, prompt by `promptRef`, tools from `agent_capabilities` executed through `toolexec` — against Anthropic/OpenAI/Google with per-call `llm_calls` tracing (tokens, latency, USD cost from `model_prices`)
 - OCR: extractors, bindings, runs (executed asynchronously by the worker with provider fallback, token/latency/USD-cost metrics), taxonomy classes
 - global audit feed (`GET /api/v1/audit-events`), fed by domain mutations
 - background jobs via `cmd/worker` (Postgres-backed queue; Cloud Tasks planned for prod)

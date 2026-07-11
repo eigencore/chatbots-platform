@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -35,13 +36,25 @@ func requestLogger(logger *slog.Logger, next http.Handler) http.Handler {
 }
 
 // requestTimeout bounds every request context so downstream queries and git
-// operations are cancelled instead of hanging on a stuck connection.
+// operations are cancelled instead of hanging on a stuck connection. The chat
+// SSE route is exempt: streams outlive any sane request timeout and apply
+// their own ceiling (CHAT_STREAM_TIMEOUT_MS).
 func requestTimeout(timeout time.Duration, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isChatStreamRoute(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+func isChatStreamRoute(r *http.Request) bool {
+	return r.Method == http.MethodPost &&
+		strings.HasPrefix(r.URL.Path, "/api/v1/conversations/") &&
+		strings.HasSuffix(r.URL.Path, "/messages")
 }
 
 // cors allows any origin without credentials by default (the pre-auth
