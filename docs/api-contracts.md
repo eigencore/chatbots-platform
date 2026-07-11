@@ -105,7 +105,7 @@ Tool = {
 ToolVersion = {
   id: string, version: number,
   inputSchemaJson: unknown, outputSchemaJson: unknown,
-  invocationType: string,    // "http" | "internal" | "mcp" | "cloud_task" | "pubsub" | "mock"
+  invocationType: string,    // "http" | "expression" | "internal" | "mcp" | "cloud_task" | "pubsub" | "mock"
   invocationConfigJson: unknown,
   authMode: string,          // "none" | "api_key" | "oauth" | "service_account" | "secret_ref"
   secretRef: string | null, timeoutMs: number, retryPolicyJson: unknown
@@ -117,6 +117,38 @@ CreateToolRequest = {
 }
 UpdateToolRequest = CreateToolRequest   // slug is ignored on update (immutable)
 ```
+
+### `invocationConfigJson` shapes (per `invocationType`)
+
+The tool editor writes these shapes; the execution layer validates them at run time.
+
+```ts
+// invocationType: "http" — declarative HTTP call (tools-redesign.md §2).
+// Every string in url/headers/query/body supports {{args.<path>}} and
+// {{secrets.<NAME>}} placeholders. A string that is EXACTLY one {{args...}}
+// placeholder keeps the argument's JSON type; any other shape becomes a string.
+HttpInvocationConfig = {
+  method?: string,           // default "GET"
+  url: string,               // http(s) only; requests to private/internal IPs are blocked
+  headers?: { [k: string]: string },
+  query?: { [k: string]: string },
+  body?: unknown,            // any JSON; sent as application/json
+  transform?: string         // optional pure JS expression over `response` (and `args`)
+}
+
+// invocationType: "expression" — pure JS expression (tools-redesign.md §3).
+// No I/O APIs (no fetch/fs/timers); hard time and result-size caps apply.
+ExpressionInvocationConfig = {
+  expression: string         // evaluated with `args` bound; result is the tool result
+}
+
+// invocationType: "internal" — native platform tool; config is {} (implementation
+// lives in code; the catalog row is synced from the registry at boot and is
+// read-only for tenants).
+// invocationType: "mcp" — registered but not executable yet.
+```
+
+Every execution is audited in `tool_runs` (args/result scrubbed of secret values, latency, status `succeeded | failed | timed_out | rejected`, optional idempotent `operationId`). No public endpoint reads it yet; one will be documented here when added.
 
 ## Prompts (full CRUD + versions + audit)
 

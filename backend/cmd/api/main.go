@@ -13,6 +13,8 @@ import (
 	"github.com/aleon/chatbots-platform/backend/internal/config"
 	"github.com/aleon/chatbots-platform/backend/internal/db"
 	"github.com/aleon/chatbots-platform/backend/internal/httpapi"
+	"github.com/aleon/chatbots-platform/backend/internal/nativetools"
+	"github.com/aleon/chatbots-platform/backend/internal/toolexec"
 )
 
 func main() {
@@ -35,6 +37,19 @@ func main() {
 	}
 	if pool != nil {
 		defer pool.Close()
+
+		syncCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		syncResult, err := toolexec.SyncCatalog(syncCtx, pool, nativetools.DefaultRegistry())
+		cancel()
+		if err != nil {
+			logger.Error("failed to sync native tool catalog", "error", err)
+			os.Exit(1)
+		}
+		logger.Info("native tool catalog synced",
+			"created", syncResult.Created,
+			"newVersions", syncResult.NewVersions,
+			"unchanged", syncResult.Unchanged,
+		)
 	}
 
 	server := &http.Server{
