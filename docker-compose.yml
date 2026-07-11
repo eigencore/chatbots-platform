@@ -14,7 +14,20 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql
-      - ./backend/migrations:/docker-entrypoint-initdb.d:ro
+
+  migrate:
+    image: migrate/migrate:v4.18.3
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./backend/migrations:/migrations:ro
+    command:
+      [
+        "-path=/migrations",
+        "-database=postgres://chatbots:chatbots@postgres:5432/chatbots_platform?sslmode=disable",
+        "up",
+      ]
 
   backend:
     build:
@@ -22,6 +35,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     environment:
       APP_ENV: development
       DATABASE_URL: postgres://chatbots:chatbots@postgres:5432/chatbots_platform?sslmode=disable

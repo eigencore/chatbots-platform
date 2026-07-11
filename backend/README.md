@@ -28,11 +28,11 @@ From the repository root:
 docker compose up --build
 ```
 
-This starts local PostgreSQL 18.4, matching the current Cloud SQL for PostgreSQL default major/minor version, and the backend. On first Postgres volume creation, Docker applies SQL files from `migrations/` automatically.
+This starts local PostgreSQL 18.4 (matching the current Cloud SQL for PostgreSQL default major/minor version), runs database migrations via the `migrate` service ([golang-migrate](https://github.com/golang-migrate/migrate)), and then starts the backend. See `migrations/README.md` for migration conventions and manual commands.
 
 PostgreSQL 18+ Docker images expect the persistent volume at `/var/lib/postgresql`, not `/var/lib/postgresql/data`, so the compose file uses the 18-compatible mount layout.
 
-Reset local data and re-run init SQL:
+Reset local data and re-run migrations from scratch:
 
 ```sh
 docker compose down -v
@@ -46,11 +46,10 @@ go test ./...
 go run ./cmd/api
 ```
 
-Apply the current SQL schema manually until a migration runner is selected:
+Apply migrations manually (outside docker compose):
 
 ```sh
-psql "$DATABASE_URL" -f migrations/000001_initial_domain.sql
-psql "$DATABASE_URL" -f migrations/000002_prompts_git_audit.sql
+migrate -path migrations -database "$DATABASE_URL" up
 ```
 
 Health checks:
@@ -107,7 +106,6 @@ Domain model notes live in `docs/domain-model.md`.
 
 Not implemented yet:
 
-- migration runner
 - auth
 - background jobs
 - webhooks
