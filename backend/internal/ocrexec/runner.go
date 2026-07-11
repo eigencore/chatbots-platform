@@ -13,6 +13,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/aleon/chatbots-platform/backend/internal/safehttp"
 )
 
 // Runner executes one OCR run end to end: load state, fetch the document,
@@ -285,7 +287,7 @@ func fetchHTTPImage(ctx context.Context, sourceURI string) (string, string, erro
 		return "", "", err
 	}
 	req.Header.Set("User-Agent", "chatbots-platform-ocr/1.0")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := safehttp.ExternalClient.Do(req)
 	if err != nil {
 		return "", "", err
 	}

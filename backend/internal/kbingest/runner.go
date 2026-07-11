@@ -11,6 +11,7 @@ import (
 
 	"github.com/aleon/chatbots-platform/backend/internal/id"
 	"github.com/aleon/chatbots-platform/backend/internal/llmruntime"
+	"github.com/aleon/chatbots-platform/backend/internal/safehttp"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -312,7 +313,7 @@ func fetchTextDocument(ctx context.Context, sourceURI string) (string, error) {
 		return "", err
 	}
 	req.Header.Set("User-Agent", "chatbots-platform-kb/1.0")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := safehttp.ExternalClient.Do(req)
 	if err != nil {
 		return "", err
 	}
