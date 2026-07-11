@@ -22,6 +22,9 @@ architecture.md §10 left goose vs golang-migrate open; the Phase 1 instructions
 
 - **Prompts audit unification** — every domain (agents, tools, ocr, skills, channels, mcp-servers, knowledge-bases, contacts) writes to `audit_events`; prompts keep their own dedicated `prompt_audit_events` + git mirror. Decide whether prompts should dual-write to the global feed.
 
-- **pgvector index strategy** (HNSW vs IVFFlat, quantization, partitioning) — blocks KB search; storage CRUD can ship without it (architecture.md §10).
-- **In-house LLM trace/span storage design** — blocks agent runtime observability (architecture.md §7).
-- **Auth & RBAC** — blocks public exposure; actor headers remain the interim.
+- **In-house LLM trace/span storage design** — partially closed 2026-07-11: the `llm_calls` trace table ships with AI chat (see api-contracts.md as it lands); the full span-correlation + UI design remains open (architecture.md §7).
+
+## Closed
+
+- **pgvector index strategy** — decided 2026-07-11, see [rag-design.md](./rag-design.md): pgvector ≥ 0.8, `halfvec` + HNSW (cosine), FTS + RRF hybrid, iterative index scans for tenant filters, binary quantization as opt-in scale valve.
+- **Auth & RBAC** — decided 2026-07-11: local email+password provider (argon2id) behind an `IdentityProvider` abstraction ready for external IdPs (OAuth/OIDC, Firebase, JumpCloud); server-side sessions with HTTP-only cookies; org-level roles (owner/admin/member/viewer); `AUTH_MODE=disabled|required` for the migration window. Implementation in progress.
