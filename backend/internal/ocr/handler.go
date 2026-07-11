@@ -5,16 +5,19 @@ import (
 	"net/http"
 
 	"github.com/aleon/chatbots-platform/backend/internal/apijson"
+	"github.com/aleon/chatbots-platform/backend/internal/ocrexec"
+	"github.com/aleon/chatbots-platform/backend/internal/queue"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Handler struct {
 	pool        *pgxpool.Pool
 	workspaceID func(*http.Request) string
+	queue       queue.Client
 }
 
-func NewHandler(pool *pgxpool.Pool, workspaceID func(*http.Request) string) Handler {
-	return Handler{pool: pool, workspaceID: workspaceID}
+func NewHandler(pool *pgxpool.Pool, workspaceID func(*http.Request) string, queueClient queue.Client) Handler {
+	return Handler{pool: pool, workspaceID: workspaceID, queue: queueClient}
 }
 
 func (h Handler) ListExtractors(w http.ResponseWriter, r *http.Request) {
@@ -153,12 +156,44 @@ func (h Handler) CreateRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	run, err := NewRepository(h.pool).CreateRun(r.Context(), h.workspaceID(r), req)
+	repo := NewRepository(h.pool)
+	run, err := repo.CreateRun(r.Context(), h.workspaceID(r), req)
 	if err != nil {
 		slog.Error("failed to create OCR run", "error", err)
 		apijson.Error(w, http.StatusInternalServerError, "failed to create OCR run")
 		return
 	}
 
+	// Schedule processing. A run that cannot be scheduled is failed loudly
+	// instead of sitting 'queued' forever with no consumer.
+	task, err := ocrexec.NewTask(run.WorkspaceID, run.ID)
+	if err == nil {
+		err = h.queue.Enqueue(r.Context(), task)
+	}
+	if err != nil {
+		slog.Error("failed to enqueue OCR run", "error", err, "runId", run.ID)
+		if markErr := repo.MarkRunFailed(r.Context(), run.ID, "failed to schedule run"); markErr != nil {
+			slog.Error("failed to mark unscheduled OCR run as failed", "error", markErr, "runId", run.ID)
+		}
+		apijson.Error(w, http.StatusInternalServerError, "failed to schedule OCR run")
+		return
+	}
+
 	apijson.Write(w, http.StatusAccepted, run)
+}
+
+func (h Handler) ListTaxonomyClasses(w http.ResponseWriter, r *http.Request) {
+	if h.pool == nil {
+		apijson.StorageUnavailable(w)
+		return
+	}
+
+	classes, err := NewRepository(h.pool).ListTaxonomyClasses(r.Context(), h.workspaceID(r))
+	if err != nil {
+		slog.Error("failed to list OCR taxonomy classes", "error", err)
+		apijson.Error(w, http.StatusInternalServerError, "failed to list OCR taxonomy classes")
+		return
+	}
+
+	apijson.Write(w, http.StatusOK, classes)
 }

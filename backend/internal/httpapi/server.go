@@ -11,6 +11,7 @@ import (
 	"github.com/aleon/chatbots-platform/backend/internal/llm"
 	"github.com/aleon/chatbots-platform/backend/internal/ocr"
 	"github.com/aleon/chatbots-platform/backend/internal/prompts"
+	"github.com/aleon/chatbots-platform/backend/internal/queue"
 	"github.com/aleon/chatbots-platform/backend/internal/tools"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -40,7 +41,12 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.
 	mux.HandleFunc("PATCH /api/v1/tools/{id}", toolsHandler.Update)
 	mux.HandleFunc("DELETE /api/v1/tools/{id}", toolsHandler.Delete)
 
-	ocrHandler := ocr.NewHandler(pool, workspaceID)
+	var queueClient queue.Client = queue.CloudTasksClient{}
+	if pool != nil && cfg.QueueDriver == "postgres" {
+		queueClient = queue.NewPostgresClient(pool, cfg.QueueVisibilityTimeout)
+	}
+
+	ocrHandler := ocr.NewHandler(pool, workspaceID, queueClient)
 	mux.HandleFunc("GET /api/v1/ocr/extractors", ocrHandler.ListExtractors)
 	mux.HandleFunc("POST /api/v1/ocr/extractors", ocrHandler.CreateExtractor)
 	mux.HandleFunc("GET /api/v1/ocr/extractors/{id}", ocrHandler.GetExtractor)
@@ -48,6 +54,7 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.
 	mux.HandleFunc("POST /api/v1/ocr/bindings", ocrHandler.CreateBinding)
 	mux.HandleFunc("GET /api/v1/ocr/runs", ocrHandler.ListRuns)
 	mux.HandleFunc("POST /api/v1/ocr/runs", ocrHandler.CreateRun)
+	mux.HandleFunc("GET /api/v1/ocr/taxonomy-classes", ocrHandler.ListTaxonomyClasses)
 
 	promptsHandler := prompts.NewHandler(pool, workspaceID, prompts.NewGitMirror(cfg.PromptGitRepoPath))
 	mux.HandleFunc("GET /api/v1/prompts", promptsHandler.List)

@@ -192,9 +192,9 @@ UpsertPromptRequest = {
 }
 ```
 
-## OCR (extractors, bindings, runs)
+## OCR (extractors, bindings, runs, taxonomy)
 
-> Note: this domain will be reshaped per [ocr-redesign.md](./ocr-redesign.md) (extractor = user-defined JSON Schema, taxonomy table, worker execution). The shapes below are what exists TODAY. The backend agent will update this section before changing them.
+> Reshaped per [ocr-redesign.md](./ocr-redesign.md): an extractor version's `outputSchemaJson` is a JSON Schema passed to multimodal LLMs as a structured-output contract; the worker consumes runs asynchronously with a provider fallback chain and persists tokens, latency, and USD cost.
 
 | Method & path | Request | Response |
 |---|---|---|
@@ -204,7 +204,12 @@ UpsertPromptRequest = {
 | `GET /api/v1/ocr/bindings` | — | `200` → `Binding[]` |
 | `POST /api/v1/ocr/bindings` | `CreateBindingRequest` | `201` → `Binding` |
 | `GET /api/v1/ocr/runs` | — | `200` → `Run[]` |
-| `POST /api/v1/ocr/runs` | `CreateRunRequest` | `202` → `Run` (status `"queued"`; **no worker consumes runs yet**) |
+| `POST /api/v1/ocr/runs` | `CreateRunRequest` | `202` → `Run` (status `"queued"`; the worker processes it asynchronously — poll `GET /api/v1/ocr/runs`) |
+| `GET /api/v1/ocr/taxonomy-classes` | — | `200` → `TaxonomyClass[]` (platform defaults + workspace classes) |
+
+- **Extractor semantics:** `latestVersion.providerConfigJson` carries `{"model": "<provider>/<model>"}` (e.g. `"anthropic/claude-sonnet-4-5"`); `latestVersion.fallbackPolicyJson` carries `{"models": ["<provider>/<model>", ...]}` tried in order after the primary. `outputSchemaJson` is the JSON Schema the model must satisfy; `promptTemplate` is the instruction preamble.
+- **Run lifecycle:** `queued → running → succeeded | needs_review | failed | dead_lettered`. A retryable failure returns the run to `queued`; after the queue's max attempts it becomes `dead_lettered`. `needs_review` happens when the model self-reports `_confidence` below the binding's `minConfidence`.
+- **Binding trigger classes:** `triggerClassIds` reference `TaxonomyClass.id` rows and are FK-validated — an unknown class is rejected, so trigger lists can never silently mismatch the classifier.
 
 ```ts
 Extractor = {
@@ -224,15 +229,27 @@ Binding = {
   consumerType: string,      // "agent" | "channel" | "workflow"
   consumerId: string, consumerName: string, trigger: string, enabled: boolean,
   minConfidence: number, lowConfidenceAction: string,
+  triggerClassIds: string[], // TaxonomyClass ids; FK-validated on create
   createdAt: string, updatedAt: string
 }
 Run = {
   id: string, workspaceId: string, extractorVersionId: string, bindingId: string | null,
   sourceType: string, sourceUri: string,
-  status: string,            // "queued" | "running" | "succeeded" | "failed"
-  provider: string, confidence: number | null, latencyMs: number | null,
+  status: string,            // "queued" | "running" | "succeeded" | "needs_review" | "failed" | "dead_lettered"
+  provider: string,
+  modelId: string | null,    // "<provider>/<model>" that produced the output
+  confidence: number | null, latencyMs: number | null,
+  inputTokens: number | null, outputTokens: number | null,
+  costUsd: number | null,    // null when no model_prices row exists for the model
+  attempts: { modelId: string, latencyMs: number, error?: string }[],
   outputJson: unknown, errorMessage: string | null,
   createdAt: string, completedAt: string | null
+}
+TaxonomyClass = {
+  id: string, workspaceId: string | null,
+  visibility: string,        // "platform" | "workspace"
+  slug: string, name: string, description: string,
+  createdAt: string, updatedAt: string
 }
 ```
 

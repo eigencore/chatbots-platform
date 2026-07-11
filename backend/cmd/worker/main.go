@@ -9,6 +9,7 @@ import (
 
 	"github.com/aleon/chatbots-platform/backend/internal/config"
 	"github.com/aleon/chatbots-platform/backend/internal/db"
+	"github.com/aleon/chatbots-platform/backend/internal/ocrexec"
 	"github.com/aleon/chatbots-platform/backend/internal/queue"
 	"github.com/aleon/chatbots-platform/backend/internal/worker"
 )
@@ -51,8 +52,15 @@ func main() {
 	hostname, _ := os.Hostname()
 	w := worker.New(client, hostname, cfg.WorkerConcurrency, cfg.WorkerPollInterval, logger)
 
-	// Handlers register here as data-plane features land (OCR runs, agent
-	// turns, KB sync).
+	providers := ocrexec.NewProviderSet(
+		ocrexec.NewAnthropicProvider(),
+		ocrexec.NewOpenAIProvider(),
+		ocrexec.NewGoogleProvider(),
+	)
+	if err := w.Register(ocrexec.NewHandler(ocrexec.NewRunner(pool, providers))); err != nil {
+		logger.Error("failed to register OCR handler", "error", err)
+		os.Exit(1)
+	}
 
 	logger.Info("worker started",
 		"driver", cfg.QueueDriver,

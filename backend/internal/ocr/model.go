@@ -65,6 +65,7 @@ type Binding struct {
 	Enabled             bool      `json:"enabled"`
 	MinConfidence       float64   `json:"minConfidence"`
 	LowConfidenceAction string    `json:"lowConfidenceAction"`
+	TriggerClassIDs     []string  `json:"triggerClassIds"`
 	CreatedAt           time.Time `json:"createdAt"`
 	UpdatedAt           time.Time `json:"updatedAt"`
 }
@@ -79,7 +80,19 @@ type CreateBindingRequest struct {
 	Enabled             *bool           `json:"enabled"`
 	MinConfidence       float64         `json:"minConfidence"`
 	LowConfidenceAction string          `json:"lowConfidenceAction"`
+	TriggerClassIDs     []string        `json:"triggerClassIds"`
 	ConfigJSON          json.RawMessage `json:"configJson"`
+}
+
+type TaxonomyClass struct {
+	ID          string    `json:"id"`
+	WorkspaceID *string   `json:"workspaceId"`
+	Visibility  string    `json:"visibility"`
+	Slug        string    `json:"slug"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
 type Run struct {
@@ -91,8 +104,13 @@ type Run struct {
 	SourceURI          string          `json:"sourceUri"`
 	Status             string          `json:"status"`
 	Provider           string          `json:"provider"`
+	ModelID            *string         `json:"modelId"`
 	Confidence         *float64        `json:"confidence"`
 	LatencyMs          *int            `json:"latencyMs"`
+	InputTokens        *int            `json:"inputTokens"`
+	OutputTokens       *int            `json:"outputTokens"`
+	CostUSD            *float64        `json:"costUsd"`
+	AttemptsJSON       json.RawMessage `json:"attempts"`
 	OutputJSON         json.RawMessage `json:"outputJson"`
 	ErrorMessage       *string         `json:"errorMessage"`
 	CreatedAt          time.Time       `json:"createdAt"`
