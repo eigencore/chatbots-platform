@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -128,6 +129,70 @@ func (r Repository) Create(ctx context.Context, workspaceID string, req CreateTo
 	return tool, nil
 }
 
+func (r Repository) Update(ctx context.Context, workspaceID string, toolID string, req CreateToolRequest) (Tool, error) {
+	if _, err := r.Get(ctx, workspaceID, toolID); err != nil {
+		return Tool{}, err
+	}
+	versionID, err := id.New("toolver")
+	if err != nil {
+		return Tool{}, err
+	}
+
+	req.applyDefaults()
+
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return Tool{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	_, err = tx.Exec(ctx, `
+		UPDATE tools SET name=$1, description=$2, status=$3, owner=$4, tags=$5, updated_at=NOW()
+		WHERE workspace_id=$6 AND id=$7
+	`, req.Name, req.Description, req.Status, req.Owner, req.Tags, workspaceID, toolID)
+	if err != nil {
+		return Tool{}, err
+	}
+
+	_, err = tx.Exec(ctx, `
+		INSERT INTO tool_versions (
+			id, tool_id, version, input_schema_json, output_schema_json, invocation_type,
+			invocation_config_json, auth_mode, secret_ref, timeout_ms, retry_policy_json, published_at
+		)
+		SELECT $1, $2, COALESCE(MAX(version), 0) + 1, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $10, NOW()
+		FROM tool_versions WHERE tool_id = $2
+	`, versionID, toolID, req.Version.InputSchemaJSON, req.Version.OutputSchemaJSON, req.Version.InvocationType, req.Version.InvocationConfigJSON, req.Version.AuthMode, req.Version.SecretRef, req.Version.TimeoutMs, req.Version.RetryPolicyJSON)
+	if err != nil {
+		return Tool{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return Tool{}, err
+	}
+
+	tool, err := r.Get(ctx, workspaceID, toolID)
+	if err != nil {
+		return Tool{}, fmt.Errorf("updated tool was not found: %w", err)
+	}
+	return tool, nil
+}
+
+// Delete soft-deletes by archiving and reports the archived tool's name.
+// Archived tools are excluded from reads, so archiving an already-archived id
+// reports not found.
+func (r Repository) Delete(ctx context.Context, workspaceID string, toolID string) (string, error) {
+	var name string
+	err := r.pool.QueryRow(ctx, `
+		UPDATE tools SET status='archived', updated_at=NOW()
+		WHERE workspace_id=$1 AND id=$2 AND status <> 'archived'
+		RETURNING name
+	`, workspaceID, toolID).Scan(&name)
+	if err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
 type toolScanner interface {
 	Scan(dest ...any) error
 }
@@ -143,7 +208,7 @@ func scanTool(row toolScanner, tool *Tool) error {
 }
 
 func IsNotFound(err error) bool {
-	return err == pgx.ErrNoRows
+	return errors.Is(err, pgx.ErrNoRows)
 }
 
 func (r *CreateToolRequest) applyDefaults() {
@@ -153,6 +218,9 @@ func (r *CreateToolRequest) applyDefaults() {
 	}
 	if r.Status == "" {
 		r.Status = "draft"
+	}
+	if r.Tags == nil {
+		r.Tags = []string{} // nil inserts SQL NULL, violating tags NOT NULL
 	}
 	if !json.Valid(r.Version.InputSchemaJSON) || len(r.Version.InputSchemaJSON) == 0 {
 		r.Version.InputSchemaJSON = []byte(`{}`)

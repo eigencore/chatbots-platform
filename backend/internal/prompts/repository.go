@@ -3,6 +3,7 @@ package prompts
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -138,12 +139,21 @@ func (r Repository) Delete(ctx context.Context, workspaceID string, promptID str
 	if err != nil {
 		return Prompt{}, "", err
 	}
-	_, err = r.pool.Exec(ctx, `UPDATE prompts SET status='deleted', updated_at=NOW() WHERE workspace_id=$1 AND id=$2`, workspaceID, promptID)
+	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return Prompt{}, "", err
 	}
-	_, err = r.pool.Exec(ctx, `INSERT INTO prompt_audit_events (id, workspace_id, prompt_id, prompt_version_id, actor_id, actor_email, action, diff_json) VALUES ($1,$2,$3,$4,$5,$6,'deleted','{}'::jsonb)`, auditID, workspaceID, promptID, current.VersionID, actor.ID, actor.Email)
+	defer tx.Rollback(ctx)
+
+	_, err = tx.Exec(ctx, `UPDATE prompts SET status='deleted', updated_at=NOW() WHERE workspace_id=$1 AND id=$2`, workspaceID, promptID)
 	if err != nil {
+		return Prompt{}, "", err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO prompt_audit_events (id, workspace_id, prompt_id, prompt_version_id, actor_id, actor_email, action, diff_json) VALUES ($1,$2,$3,$4,$5,$6,'deleted','{}'::jsonb)`, auditID, workspaceID, promptID, current.VersionID, actor.ID, actor.Email)
+	if err != nil {
+		return Prompt{}, "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return Prompt{}, "", err
 	}
 	current.Status = "deleted"
@@ -222,6 +232,9 @@ func (r *UpsertPromptRequest) applyDefaults() {
 	if r.Status == "" {
 		r.Status = "draft"
 	}
+	if r.Tags == nil {
+		r.Tags = []string{} // nil inserts SQL NULL, violating tags NOT NULL
+	}
 	if r.EditorMode == "" {
 		r.EditorMode = "markdown"
 	}
@@ -254,4 +267,4 @@ func versionNumber(version string) int {
 	return n
 }
 
-func IsNotFound(err error) bool { return err == pgx.ErrNoRows }
+func IsNotFound(err error) bool { return errors.Is(err, pgx.ErrNoRows) }

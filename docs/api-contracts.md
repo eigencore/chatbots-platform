@@ -50,6 +50,11 @@ Model    = { contextWindow: number, id: string, label: string, recommendedFor: s
 | `GET /api/v1/agents` | — | `200` → `Agent[]` |
 | `POST /api/v1/agents` | `CreateAgentRequest` (`name` required) | `201` → `Agent` |
 | `GET /api/v1/agents/{id}` | — | `200` → `Agent` \| `404` |
+| `PATCH /api/v1/agents/{id}` | `UpdateAgentRequest` (`name` required) | `200` → `Agent` \| `404` |
+| `DELETE /api/v1/agents/{id}` | — | `200` → `{"status":"archived"}` \| `404` |
+
+- **PATCH always creates a new version**: the `agents` row metadata is updated in place and a new `agent_versions` row (`version = latest + 1`) is inserted from `request.version`. The response's `latestVersion` reflects the new version. Omitted `version` fields fall back to the same defaults as create (they do NOT inherit the previous version's values — send the full desired version config).
+- **DELETE is a soft delete**: sets `status` to `"archived"`. Archived agents disappear from `GET` list/detail. Deleting an already-archived (or unknown) id returns `404`.
 
 ```ts
 Agent = {
@@ -74,9 +79,8 @@ CreateAgentRequest = {
     responseMode?: string, configJson?: unknown
   }
 }
+UpdateAgentRequest = CreateAgentRequest   // slug is ignored on update (immutable)
 ```
-
-> **Not implemented yet:** PATCH/DELETE for agents (backend Phase 1 will add them and document here first).
 
 ## Tools
 
@@ -85,6 +89,11 @@ CreateAgentRequest = {
 | `GET /api/v1/tools` | — | `200` → `Tool[]` |
 | `POST /api/v1/tools` | `CreateToolRequest` (`name` required) | `201` → `Tool` |
 | `GET /api/v1/tools/{id}` | — | `200` → `Tool` \| `404` |
+| `PATCH /api/v1/tools/{id}` | `UpdateToolRequest` (`name` required) | `200` → `Tool` \| `404` |
+| `DELETE /api/v1/tools/{id}` | — | `200` → `{"status":"archived"}` \| `404` |
+
+- **PATCH always creates a new version**: the `tools` row metadata is updated in place and a new `tool_versions` row (`version = latest + 1`) is inserted from `request.version`. Omitted `version` fields fall back to the same defaults as create — send the full desired version config.
+- **DELETE is a soft delete**: sets `status` to `"archived"`. Archived tools disappear from `GET` list/detail. Deleting an already-archived (or unknown) id returns `404`.
 
 ```ts
 Tool = {
@@ -96,7 +105,7 @@ Tool = {
 ToolVersion = {
   id: string, version: number,
   inputSchemaJson: unknown, outputSchemaJson: unknown,
-  invocationType: string,    // "http" | "internal" | "mcp" | "cloud_task" | "pubsub" | "mock"
+  invocationType: string,    // "http" | "expression" | "internal" | "mcp" | "cloud_task" | "pubsub" | "mock"
   invocationConfigJson: unknown,
   authMode: string,          // "none" | "api_key" | "oauth" | "service_account" | "secret_ref"
   secretRef: string | null, timeoutMs: number, retryPolicyJson: unknown
@@ -106,9 +115,40 @@ CreateToolRequest = {
   owner?: string, tags?: string[],
   version: { /* ToolVersion fields minus id/version; secretRef is string, not null */ }
 }
+UpdateToolRequest = CreateToolRequest   // slug is ignored on update (immutable)
 ```
 
-> **Not implemented yet:** PATCH/DELETE for tools.
+### `invocationConfigJson` shapes (per `invocationType`)
+
+The tool editor writes these shapes; the execution layer validates them at run time.
+
+```ts
+// invocationType: "http" — declarative HTTP call (tools-redesign.md §2).
+// Every string in url/headers/query/body supports {{args.<path>}} and
+// {{secrets.<NAME>}} placeholders. A string that is EXACTLY one {{args...}}
+// placeholder keeps the argument's JSON type; any other shape becomes a string.
+HttpInvocationConfig = {
+  method?: string,           // default "GET"
+  url: string,               // http(s) only; requests to private/internal IPs are blocked
+  headers?: { [k: string]: string },
+  query?: { [k: string]: string },
+  body?: unknown,            // any JSON; sent as application/json
+  transform?: string         // optional pure JS expression over `response` (and `args`)
+}
+
+// invocationType: "expression" — pure JS expression (tools-redesign.md §3).
+// No I/O APIs (no fetch/fs/timers); hard time and result-size caps apply.
+ExpressionInvocationConfig = {
+  expression: string         // evaluated with `args` bound; result is the tool result
+}
+
+// invocationType: "internal" — native platform tool; config is {} (implementation
+// lives in code; the catalog row is synced from the registry at boot and is
+// read-only for tenants).
+// invocationType: "mcp" — registered but not executable yet.
+```
+
+Every execution is audited in `tool_runs` (args/result scrubbed of secret values, latency, status `succeeded | failed | timed_out | rejected`, optional idempotent `operationId`). No public endpoint reads it yet; one will be documented here when added.
 
 ## Prompts (full CRUD + versions + audit)
 
@@ -152,9 +192,9 @@ UpsertPromptRequest = {
 }
 ```
 
-## OCR (extractors, bindings, runs)
+## OCR (extractors, bindings, runs, taxonomy)
 
-> Note: this domain will be reshaped per [ocr-redesign.md](./ocr-redesign.md) (extractor = user-defined JSON Schema, taxonomy table, worker execution). The shapes below are what exists TODAY. The backend agent will update this section before changing them.
+> Reshaped per [ocr-redesign.md](./ocr-redesign.md): an extractor version's `outputSchemaJson` is a JSON Schema passed to multimodal LLMs as a structured-output contract; the worker consumes runs asynchronously with a provider fallback chain and persists tokens, latency, and USD cost.
 
 | Method & path | Request | Response |
 |---|---|---|
@@ -164,7 +204,12 @@ UpsertPromptRequest = {
 | `GET /api/v1/ocr/bindings` | — | `200` → `Binding[]` |
 | `POST /api/v1/ocr/bindings` | `CreateBindingRequest` | `201` → `Binding` |
 | `GET /api/v1/ocr/runs` | — | `200` → `Run[]` |
-| `POST /api/v1/ocr/runs` | `CreateRunRequest` | `202` → `Run` (status `"queued"`; **no worker consumes runs yet**) |
+| `POST /api/v1/ocr/runs` | `CreateRunRequest` | `202` → `Run` (status `"queued"`; the worker processes it asynchronously — poll `GET /api/v1/ocr/runs`) |
+| `GET /api/v1/ocr/taxonomy-classes` | — | `200` → `TaxonomyClass[]` (platform defaults + workspace classes) |
+
+- **Extractor semantics:** `latestVersion.providerConfigJson` carries `{"model": "<provider>/<model>"}` (e.g. `"anthropic/claude-sonnet-4-5"`); `latestVersion.fallbackPolicyJson` carries `{"models": ["<provider>/<model>", ...]}` tried in order after the primary. `outputSchemaJson` is the JSON Schema the model must satisfy; `promptTemplate` is the instruction preamble.
+- **Run lifecycle:** `queued → running → succeeded | needs_review | failed | dead_lettered`. A retryable failure returns the run to `queued`; after the queue's max attempts it becomes `dead_lettered`. `needs_review` happens when the model self-reports `_confidence` below the binding's `minConfidence`.
+- **Binding trigger classes:** `triggerClassIds` reference `TaxonomyClass.id` rows and are FK-validated — an unknown class is rejected, so trigger lists can never silently mismatch the classifier.
 
 ```ts
 Extractor = {
@@ -184,20 +229,223 @@ Binding = {
   consumerType: string,      // "agent" | "channel" | "workflow"
   consumerId: string, consumerName: string, trigger: string, enabled: boolean,
   minConfidence: number, lowConfidenceAction: string,
+  triggerClassIds: string[], // TaxonomyClass ids; FK-validated on create
   createdAt: string, updatedAt: string
 }
 Run = {
   id: string, workspaceId: string, extractorVersionId: string, bindingId: string | null,
   sourceType: string, sourceUri: string,
-  status: string,            // "queued" | "running" | "succeeded" | "failed"
-  provider: string, confidence: number | null, latencyMs: number | null,
+  status: string,            // "queued" | "running" | "succeeded" | "needs_review" | "failed" | "dead_lettered"
+  provider: string,
+  modelId: string | null,    // "<provider>/<model>" that produced the output
+  confidence: number | null, latencyMs: number | null,
+  inputTokens: number | null, outputTokens: number | null,
+  costUsd: number | null,    // null when no model_prices row exists for the model
+  attempts: { modelId: string, latencyMs: number, error?: string }[],
   outputJson: unknown, errorMessage: string | null,
   createdAt: string, completedAt: string | null
+}
+TaxonomyClass = {
+  id: string, workspaceId: string | null,
+  visibility: string,        // "platform" | "workspace"
+  slug: string, name: string, description: string,
+  createdAt: string, updatedAt: string
 }
 ```
 
 ---
 
+## Skills
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /api/v1/skills` | — | `200` → `Skill[]` |
+| `POST /api/v1/skills` | `UpsertSkillRequest` (`name` required) | `201` → `Skill` |
+| `GET /api/v1/skills/{id}` | — | `200` → `Skill` \| `404` |
+| `PATCH /api/v1/skills/{id}` | `UpsertSkillRequest` (`name` required) | `200` → `Skill` \| `404` |
+| `DELETE /api/v1/skills/{id}` | — | `200` → `{"status":"archived"}` \| `404` (soft delete) |
+
+```ts
+Skill = {
+  id: string, workspaceId: string, slug: string, name: string, description: string,
+  category: string,
+  status: string,            // "draft" | "active" | "archived"
+  owner: string, tags: string[],
+  instructions: string, expectedContext: string, outputBehavior: string,
+  promptBindings: PromptBinding[],
+  relatedToolIds: string[],  // tool ids (loose references)
+  agentIds: string[],        // agent ids (loose references)
+  createdAt: string, updatedAt: string
+}
+PromptBinding = {
+  promptId: string,
+  promptName: string,        // resolved server-side from prompts
+  promptVersion: string,     // resolved server-side, e.g. "v3"
+  role: string               // "primary" | "fallback" | "eval" | "router"
+}
+UpsertSkillRequest = {
+  slug?: string, name: string, description?: string, category?: string, status?: string,
+  owner?: string, tags?: string[], instructions?: string, expectedContext?: string,
+  outputBehavior?: string, relatedToolIds?: string[], agentIds?: string[],
+  promptBindings?: { promptId: string, role?: string }[]   // names/versions are resolved, not sent
+}
+```
+
+- PATCH replaces the whole skill (send the full desired state); `slug` is immutable.
+- `promptBindings[].promptId` must reference an existing prompt in the workspace (FK-validated → `400` on unknown id).
+
+## Channels
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /api/v1/channels` | — | `200` → `Channel[]` |
+| `POST /api/v1/channels` | `UpsertChannelRequest` (`name` required) | `201` → `Channel` |
+| `GET /api/v1/channels/{id}` | — | `200` → `Channel` \| `404` |
+| `PATCH /api/v1/channels/{id}` | `UpsertChannelRequest` (`name` required) | `200` → `Channel` \| `404` |
+| `DELETE /api/v1/channels/{id}` | — | `200` → `{"status":"disabled"}` \| `404` (soft delete) |
+
+```ts
+Channel = {
+  id: string, workspaceId: string, slug: string, name: string, description: string,
+  provider: string,          // "intercom" | "whatsapp" | "webchat" | "slack" | "api"
+  status: string,            // "draft" | "connected" | "degraded" | "disabled"
+  agentId: string,           // agent id (loose reference; "" when unset)
+  inbox: string, owner: string, tags: string[],
+  webhookUrl: string,        // server-derived: /api/v1/channels/{id}/webhook (ingestion lands later)
+  configJson: unknown, secretRef: string | null,
+  eventCount24h: number,     // 0 until channel events exist
+  lastEventAt: string | null,
+  createdAt: string, updatedAt: string
+}
+UpsertChannelRequest = {
+  slug?: string, name: string, description?: string, provider?: string, status?: string,
+  agentId?: string, inbox?: string, owner?: string, tags?: string[],
+  configJson?: unknown, secretRef?: string
+}
+```
+
+## MCP servers
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /api/v1/mcp-servers` | — | `200` → `McpServer[]` |
+| `POST /api/v1/mcp-servers` | `UpsertMcpServerRequest` (`name`, `endpoint` required) | `201` → `McpServer` |
+| `GET /api/v1/mcp-servers/{id}` | — | `200` → `McpServer` \| `404` |
+| `PATCH /api/v1/mcp-servers/{id}` | `UpsertMcpServerRequest` (`name`, `endpoint` required) | `200` → `McpServer` \| `404` |
+| `DELETE /api/v1/mcp-servers/{id}` | — | `200` → `{"status":"offline"}` \| `404` (soft delete) |
+
+```ts
+McpServer = {
+  id: string, workspaceId: string, slug: string, name: string, description: string,
+  endpoint: string,
+  transport: string,         // "http" | "sse" | "stdio"
+  authMode: string,          // "none" | "api_key" | "oauth" | "service_account"
+  secretRef: string | null,  // Secret Manager reference; raw secrets are never stored/returned
+  status: string,            // "draft" | "healthy" | "degraded" | "offline"
+  owner: string, tags: string[], agentIds: string[],
+  toolCount: number,         // 0 until tool discovery lands
+  lastHeartbeatAt: string | null,
+  createdAt: string, updatedAt: string
+}
+UpsertMcpServerRequest = {
+  slug?: string, name: string, description?: string, endpoint: string, transport?: string,
+  authMode?: string, secretRef?: string, status?: string, owner?: string,
+  tags?: string[], agentIds?: string[]
+}
+```
+
+## Knowledge bases
+
+> Storage CRUD only. Vector search is **deferred** until the pgvector index strategy is decided (see [DECISIONS-PENDING.md](./DECISIONS-PENDING.md)); document content is stored ready for chunking/embedding.
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /api/v1/knowledge-bases` | — | `200` → `KnowledgeBase[]` |
+| `POST /api/v1/knowledge-bases` | `UpsertKnowledgeBaseRequest` (`name` required) | `201` → `KnowledgeBase` |
+| `GET /api/v1/knowledge-bases/{id}` | — | `200` → `KnowledgeBase` \| `404` |
+| `PATCH /api/v1/knowledge-bases/{id}` | `UpsertKnowledgeBaseRequest` (`name` required) | `200` → `KnowledgeBase` \| `404` |
+| `DELETE /api/v1/knowledge-bases/{id}` | — | `200` → `{"status":"archived"}` \| `404` (soft delete) |
+| `GET /api/v1/knowledge-bases/{id}/documents` | — | `200` → `KBDocument[]` \| `404` |
+| `POST /api/v1/knowledge-bases/{id}/documents` | `CreateKBDocumentRequest` (`title` required) | `201` → `KBDocument` \| `404` |
+| `DELETE /api/v1/knowledge-bases/{id}/documents/{docId}` | — | `200` → `{"status":"deleted"}` \| `404` (hard delete) |
+
+```ts
+KnowledgeBase = {
+  id: string, workspaceId: string, slug: string, name: string, description: string,
+  source: string,            // "documents" | "website" | "database" | "manual"
+  status: string,            // "draft" | "ready" | "indexing" | "failed" | "archived"
+  embeddingModel: string,    // per-KB configuration (v1 lesson #7)
+  vectorStore: string,       // always "pgvector"
+  owner: string, tags: string[], agentIds: string[],
+  documentCount: number,     // derived from kb_documents
+  chunkCount: number,        // 0 until indexing lands
+  lastIndexedAt: string | null,
+  createdAt: string, updatedAt: string
+}
+UpsertKnowledgeBaseRequest = {
+  slug?: string, name: string, description?: string, source?: string, status?: string,
+  embeddingModel?: string, owner?: string, tags?: string[], agentIds?: string[]
+}
+KBDocument = {
+  id: string, knowledgeBaseId: string, title: string, sourceUri: string,
+  mimeType: string, content: string,
+  status: string,            // "pending" | "indexed" | "failed"
+  createdAt: string, updatedAt: string
+}
+CreateKBDocumentRequest = { title: string, sourceUri?: string, mimeType?: string, content?: string }
+```
+
+## Contacts
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /api/v1/contacts` | — | `200` → `Contact[]` |
+| `POST /api/v1/contacts` | `UpsertContactRequest` (`name` required) | `201` → `Contact` |
+| `GET /api/v1/contacts/{id}` | — | `200` → `Contact` \| `404` |
+| `PATCH /api/v1/contacts/{id}` | `UpsertContactRequest` (`name` required) | `200` → `Contact` \| `404` |
+| `DELETE /api/v1/contacts/{id}` | — | `200` → `{"status":"archived"}` \| `404` (soft delete) |
+
+```ts
+Contact = {
+  id: string, workspaceId: string, externalId: string, name: string,
+  email: string, phone: string,
+  primaryChannel: string,    // "intercom" | "whatsapp" | "webchat" | "slack" | "api"
+  status: string,            // "active" | "blocked" | "archived"
+  consent: string,           // "granted" | "revoked" | "unknown"
+  owner: string, tags: string[], segments: string[],
+  conversationCount: number, // 0 until conversations exist
+  lastSeenAt: string | null,
+  createdAt: string, updatedAt: string
+}
+UpsertContactRequest = {
+  externalId?: string, name: string, email?: string, phone?: string,
+  primaryChannel?: string, status?: string, consent?: string, owner?: string,
+  tags?: string[], segments?: string[]
+}
+```
+
+## Audit events (global)
+
+Read-only feed; rows are written server-side by domain mutations: agents, tools, ocr (extractors/bindings), skills, channels, mcp-servers, knowledge-bases, and contacts write on create/update/delete. Prompts keep their own dedicated audit endpoints (`/api/v1/prompts/{id}/audit`).
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /api/v1/audit-events` | optional query: `resource_type`, `action`, `limit` (default 100, max 500) | `200` → `AuditEvent[]` |
+
+```ts
+AuditEvent = {
+  id: string, workspaceId: string,
+  actorId: string, actorEmail: string,     // from X-Actor-ID / X-Actor-Email until auth lands
+  action: string,            // "created" | "updated" | "deleted" | "executed" | "failed" | "authenticated"
+  resourceType: string,      // "agent" | "skill" | "prompt" | "tool" | "ocr" | "knowledge_base" | "channel" | "mcp_server" | "contact" | "auth"
+  resourceId: string, resourceName: string,
+  severity: string,          // "info" | "warning" | "critical"
+  requestId: string, ipAddress: string,
+  payloadJson: unknown,
+  createdAt: string
+}
+```
+
 ## Not implemented (do not consume)
 
-skills, channels, mcp-servers, knowledge-bases, contacts, ai-chat, global audit-logs, organizations/workspaces management, auth. These arrive in backend Phases 1–3; each will be documented here before its endpoints exist.
+ai-chat, organizations/workspaces management, KB vector search, channel webhook ingestion, auth. Each will be documented here before its endpoints exist.

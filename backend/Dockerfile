@@ -6,7 +6,8 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api \
+    && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/worker ./cmd/worker
 
 FROM alpine:3.22
 
@@ -20,6 +21,7 @@ USER app
 WORKDIR /app
 
 COPY --from=build /out/api /app/api
+COPY --from=build /out/worker /app/worker
 
 ENV PORT=8080
 ENV PROMPT_GIT_REPO_PATH=/data/prompt-git

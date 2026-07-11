@@ -8,10 +8,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 type GitMirror struct {
 	root string
+	// locks serializes commits per workspace repo: concurrent writes to the
+	// same repo race on the index and produce interleaved commits.
+	locks *sync.Map // workspace ID -> *sync.Mutex
 }
 
 type mirrorPayload struct {
@@ -22,10 +26,15 @@ type mirrorPayload struct {
 }
 
 func NewGitMirror(root string) GitMirror {
-	return GitMirror{root: root}
+	return GitMirror{root: root, locks: &sync.Map{}}
 }
 
 func (g GitMirror) CommitPrompt(ctx context.Context, prompt Prompt, action string, actor Actor) (string, string, error) {
+	lock, _ := g.locks.LoadOrStore(prompt.WorkspaceID, &sync.Mutex{})
+	mu := lock.(*sync.Mutex)
+	mu.Lock()
+	defer mu.Unlock()
+
 	workspaceRoot := filepath.Join(g.root, safeSegment(prompt.WorkspaceID))
 	if err := os.MkdirAll(workspaceRoot, 0o755); err != nil {
 		return "", "", err

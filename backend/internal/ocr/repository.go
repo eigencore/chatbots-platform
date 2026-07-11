@@ -3,6 +3,7 @@ package ocr
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -144,16 +145,18 @@ func scanExtractor(row extractorScanner, extractor *Extractor) error {
 }
 
 func IsNotFound(err error) bool {
-	return err == pgx.ErrNoRows
+	return errors.Is(err, pgx.ErrNoRows)
 }
 
 func (r Repository) ListBindings(ctx context.Context, workspaceID string) ([]Binding, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, workspace_id, extractor_version_id, name, consumer_type, consumer_id, consumer_name,
-			trigger, enabled, min_confidence, low_confidence_action, created_at, updated_at
-		FROM ocr_bindings
-		WHERE workspace_id = $1
-		ORDER BY updated_at DESC, name ASC
+		SELECT b.id, b.workspace_id, b.extractor_version_id, b.name, b.consumer_type, b.consumer_id, b.consumer_name,
+			b.trigger, b.enabled, b.min_confidence, b.low_confidence_action,
+			COALESCE(ARRAY(SELECT tc.class_id FROM ocr_binding_trigger_classes tc WHERE tc.binding_id = b.id ORDER BY tc.class_id), '{}'),
+			b.created_at, b.updated_at
+		FROM ocr_bindings b
+		WHERE b.workspace_id = $1
+		ORDER BY b.updated_at DESC, b.name ASC
 	`, workspaceID)
 	if err != nil {
 		return nil, err
@@ -163,7 +166,7 @@ func (r Repository) ListBindings(ctx context.Context, workspaceID string) ([]Bin
 	bindings := make([]Binding, 0)
 	for rows.Next() {
 		var binding Binding
-		if err := rows.Scan(&binding.ID, &binding.WorkspaceID, &binding.ExtractorVersionID, &binding.Name, &binding.ConsumerType, &binding.ConsumerID, &binding.ConsumerName, &binding.Trigger, &binding.Enabled, &binding.MinConfidence, &binding.LowConfidenceAction, &binding.CreatedAt, &binding.UpdatedAt); err != nil {
+		if err := rows.Scan(&binding.ID, &binding.WorkspaceID, &binding.ExtractorVersionID, &binding.Name, &binding.ConsumerType, &binding.ConsumerID, &binding.ConsumerName, &binding.Trigger, &binding.Enabled, &binding.MinConfidence, &binding.LowConfidenceAction, &binding.TriggerClassIDs, &binding.CreatedAt, &binding.UpdatedAt); err != nil {
 			return nil, err
 		}
 		bindings = append(bindings, binding)
@@ -179,8 +182,14 @@ func (r Repository) CreateBinding(ctx context.Context, workspaceID string, req C
 	}
 	req.applyDefaults()
 
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return Binding{}, err
+	}
+	defer tx.Rollback(ctx)
+
 	var binding Binding
-	err = r.pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		INSERT INTO ocr_bindings (
 			id, workspace_id, extractor_version_id, name, consumer_type, consumer_id,
 			consumer_name, trigger, enabled, min_confidence, low_confidence_action, config_json
@@ -194,13 +203,49 @@ func (r Repository) CreateBinding(ctx context.Context, workspaceID string, req C
 		return Binding{}, err
 	}
 
+	// Trigger classes reference the taxonomy table by FK, so a class the
+	// classifier cannot emit is rejected here (v1's silent-mismatch bug).
+	for _, classID := range req.TriggerClassIDs {
+		if _, err := tx.Exec(ctx, `INSERT INTO ocr_binding_trigger_classes (binding_id, class_id) VALUES ($1, $2)`, bindingID, classID); err != nil {
+			return Binding{}, fmt.Errorf("trigger class %q: %w", classID, err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return Binding{}, err
+	}
+	binding.TriggerClassIDs = req.TriggerClassIDs
 	return binding, nil
+}
+
+func (r Repository) ListTaxonomyClasses(ctx context.Context, workspaceID string) ([]TaxonomyClass, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT id, workspace_id, visibility, slug, name, description, created_at, updated_at
+		FROM ocr_taxonomy_classes
+		WHERE workspace_id = $1 OR visibility = 'platform'
+		ORDER BY visibility DESC, slug ASC
+	`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	classes := make([]TaxonomyClass, 0)
+	for rows.Next() {
+		var class TaxonomyClass
+		if err := rows.Scan(&class.ID, &class.WorkspaceID, &class.Visibility, &class.Slug, &class.Name, &class.Description, &class.CreatedAt, &class.UpdatedAt); err != nil {
+			return nil, err
+		}
+		classes = append(classes, class)
+	}
+	return classes, rows.Err()
 }
 
 func (r Repository) ListRuns(ctx context.Context, workspaceID string) ([]Run, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT id, workspace_id, extractor_version_id, binding_id, source_type, source_uri, status,
-			provider, confidence, latency_ms, output_json, error_message, created_at, completed_at
+			provider, model_id, confidence, latency_ms, input_tokens, output_tokens, cost_usd,
+			attempts_json, output_json, error_message, created_at, completed_at
 		FROM ocr_runs
 		WHERE workspace_id = $1
 		ORDER BY created_at DESC
@@ -214,7 +259,7 @@ func (r Repository) ListRuns(ctx context.Context, workspaceID string) ([]Run, er
 	runs := make([]Run, 0)
 	for rows.Next() {
 		var run Run
-		if err := rows.Scan(&run.ID, &run.WorkspaceID, &run.ExtractorVersionID, &run.BindingID, &run.SourceType, &run.SourceURI, &run.Status, &run.Provider, &run.Confidence, &run.LatencyMs, &run.OutputJSON, &run.ErrorMessage, &run.CreatedAt, &run.CompletedAt); err != nil {
+		if err := rows.Scan(&run.ID, &run.WorkspaceID, &run.ExtractorVersionID, &run.BindingID, &run.SourceType, &run.SourceURI, &run.Status, &run.Provider, &run.ModelID, &run.Confidence, &run.LatencyMs, &run.InputTokens, &run.OutputTokens, &run.CostUSD, &run.AttemptsJSON, &run.OutputJSON, &run.ErrorMessage, &run.CreatedAt, &run.CompletedAt); err != nil {
 			return nil, err
 		}
 		runs = append(runs, run)
@@ -235,14 +280,21 @@ func (r Repository) CreateRun(ctx context.Context, workspaceID string, req Creat
 		INSERT INTO ocr_runs (id, workspace_id, extractor_version_id, binding_id, source_type, source_uri, status, provider, output_json)
 		VALUES ($1, $2, $3, $4, $5, $6, 'queued', $7, $8)
 		RETURNING id, workspace_id, extractor_version_id, binding_id, source_type, source_uri, status,
-			provider, confidence, latency_ms, output_json, error_message, created_at, completed_at
+			provider, model_id, confidence, latency_ms, input_tokens, output_tokens, cost_usd,
+			attempts_json, output_json, error_message, created_at, completed_at
 	`, runID, workspaceID, req.ExtractorVersionID, req.BindingID, req.SourceType, req.SourceURI, req.Provider, req.OutputJSON).
-		Scan(&run.ID, &run.WorkspaceID, &run.ExtractorVersionID, &run.BindingID, &run.SourceType, &run.SourceURI, &run.Status, &run.Provider, &run.Confidence, &run.LatencyMs, &run.OutputJSON, &run.ErrorMessage, &run.CreatedAt, &run.CompletedAt)
+		Scan(&run.ID, &run.WorkspaceID, &run.ExtractorVersionID, &run.BindingID, &run.SourceType, &run.SourceURI, &run.Status, &run.Provider, &run.ModelID, &run.Confidence, &run.LatencyMs, &run.InputTokens, &run.OutputTokens, &run.CostUSD, &run.AttemptsJSON, &run.OutputJSON, &run.ErrorMessage, &run.CreatedAt, &run.CompletedAt)
 	if err != nil {
 		return Run{}, err
 	}
 
 	return run, nil
+}
+
+// MarkRunFailed records that a run could not be scheduled or processed.
+func (r Repository) MarkRunFailed(ctx context.Context, runID string, message string) error {
+	_, err := r.pool.Exec(ctx, `UPDATE ocr_runs SET status='failed', error_message=$2, completed_at=NOW() WHERE id=$1`, runID, message)
+	return err
 }
 
 func (r *CreateExtractorRequest) applyDefaults() {
@@ -252,6 +304,9 @@ func (r *CreateExtractorRequest) applyDefaults() {
 	}
 	if r.Status == "" {
 		r.Status = "draft"
+	}
+	if r.Tags == nil {
+		r.Tags = []string{} // nil inserts SQL NULL, violating tags NOT NULL
 	}
 	if r.Version.Provider == "" {
 		r.Version.Provider = "llm_vision"
@@ -279,6 +334,9 @@ func (r *CreateBindingRequest) applyDefaults() {
 	}
 	if r.LowConfidenceAction == "" {
 		r.LowConfidenceAction = "fallback_provider"
+	}
+	if r.TriggerClassIDs == nil {
+		r.TriggerClassIDs = []string{}
 	}
 	r.ConfigJSON = defaultJSON(r.ConfigJSON)
 }

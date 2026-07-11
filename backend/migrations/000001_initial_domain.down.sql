@@ -1,0 +1,11 @@
+DROP TABLE IF EXISTS ocr_runs;
+DROP TABLE IF EXISTS ocr_bindings;
+DROP TABLE IF EXISTS ocr_extractor_versions;
+DROP TABLE IF EXISTS ocr_extractors;
+DROP TABLE IF EXISTS tool_bindings;
+DROP TABLE IF EXISTS tool_versions;
+DROP TABLE IF EXISTS tools;
+DROP TABLE IF EXISTS agent_capabilities;
+DROP TABLE IF EXISTS agent_versions;
+DROP TABLE IF EXISTS agents;
+DROP TABLE IF EXISTS workspaces;

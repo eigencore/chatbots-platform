@@ -4,15 +4,24 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"time"
 )
 
 type Config struct {
-	AppEnv            string
-	DatabaseURL       string
-	DBMaxConns        int32
-	LogLevel          string
-	Port              string
-	PromptGitRepoPath string
+	AppEnv             string
+	DatabaseURL        string
+	DBMaxConns         int32
+	DBStatementTimeout time.Duration
+	LogLevel           string
+	Port               string
+	PromptGitRepoPath  string
+	RequestTimeout     time.Duration
+	WriteTimeout       time.Duration
+
+	QueueDriver            string
+	QueueVisibilityTimeout time.Duration
+	WorkerConcurrency      int
+	WorkerPollInterval     time.Duration
 }
 
 func Load() (Config, error) {
@@ -29,6 +38,67 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.DBMaxConns = dbMaxConns
+
+	statementTimeoutMs, err := getEnvInt32("DB_STATEMENT_TIMEOUT_MS", 10_000)
+	if err != nil {
+		return Config{}, err
+	}
+	if statementTimeoutMs < 1 {
+		return Config{}, fmt.Errorf("DB_STATEMENT_TIMEOUT_MS must be greater than 0")
+	}
+	cfg.DBStatementTimeout = time.Duration(statementTimeoutMs) * time.Millisecond
+
+	requestTimeoutMs, err := getEnvInt32("HTTP_REQUEST_TIMEOUT_MS", 15_000)
+	if err != nil {
+		return Config{}, err
+	}
+	if requestTimeoutMs < 1 {
+		return Config{}, fmt.Errorf("HTTP_REQUEST_TIMEOUT_MS must be greater than 0")
+	}
+	cfg.RequestTimeout = time.Duration(requestTimeoutMs) * time.Millisecond
+
+	writeTimeoutMs, err := getEnvInt32("HTTP_WRITE_TIMEOUT_MS", 30_000)
+	if err != nil {
+		return Config{}, err
+	}
+	if writeTimeoutMs < 1 {
+		return Config{}, fmt.Errorf("HTTP_WRITE_TIMEOUT_MS must be greater than 0")
+	}
+	cfg.WriteTimeout = time.Duration(writeTimeoutMs) * time.Millisecond
+
+	cfg.QueueDriver = getEnv("QUEUE_DRIVER", "postgres")
+	switch cfg.QueueDriver {
+	case "postgres", "cloudtasks":
+	default:
+		return Config{}, fmt.Errorf("QUEUE_DRIVER must be postgres or cloudtasks")
+	}
+
+	visibilityMs, err := getEnvInt32("QUEUE_VISIBILITY_TIMEOUT_MS", 600_000)
+	if err != nil {
+		return Config{}, err
+	}
+	if visibilityMs < 1 {
+		return Config{}, fmt.Errorf("QUEUE_VISIBILITY_TIMEOUT_MS must be greater than 0")
+	}
+	cfg.QueueVisibilityTimeout = time.Duration(visibilityMs) * time.Millisecond
+
+	workerConcurrency, err := getEnvInt32("WORKER_CONCURRENCY", 4)
+	if err != nil {
+		return Config{}, err
+	}
+	if workerConcurrency < 1 {
+		return Config{}, fmt.Errorf("WORKER_CONCURRENCY must be greater than 0")
+	}
+	cfg.WorkerConcurrency = int(workerConcurrency)
+
+	pollMs, err := getEnvInt32("WORKER_POLL_INTERVAL_MS", 1_000)
+	if err != nil {
+		return Config{}, err
+	}
+	if pollMs < 1 {
+		return Config{}, fmt.Errorf("WORKER_POLL_INTERVAL_MS must be greater than 0")
+	}
+	cfg.WorkerPollInterval = time.Duration(pollMs) * time.Millisecond
 
 	if cfg.Port == "" {
 		return Config{}, fmt.Errorf("PORT must not be empty")
