@@ -30,11 +30,15 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.
 	mux.HandleFunc("GET /api/v1/agents", agentsHandler.List)
 	mux.HandleFunc("POST /api/v1/agents", agentsHandler.Create)
 	mux.HandleFunc("GET /api/v1/agents/{id}", agentsHandler.Get)
+	mux.HandleFunc("PATCH /api/v1/agents/{id}", agentsHandler.Update)
+	mux.HandleFunc("DELETE /api/v1/agents/{id}", agentsHandler.Delete)
 
 	toolsHandler := tools.NewHandler(pool, workspaceID)
 	mux.HandleFunc("GET /api/v1/tools", toolsHandler.List)
 	mux.HandleFunc("POST /api/v1/tools", toolsHandler.Create)
 	mux.HandleFunc("GET /api/v1/tools/{id}", toolsHandler.Get)
+	mux.HandleFunc("PATCH /api/v1/tools/{id}", toolsHandler.Update)
+	mux.HandleFunc("DELETE /api/v1/tools/{id}", toolsHandler.Delete)
 
 	ocrHandler := ocr.NewHandler(pool, workspaceID)
 	mux.HandleFunc("GET /api/v1/ocr/extractors", ocrHandler.ListExtractors)

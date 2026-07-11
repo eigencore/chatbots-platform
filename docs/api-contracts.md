@@ -50,6 +50,11 @@ Model    = { contextWindow: number, id: string, label: string, recommendedFor: s
 | `GET /api/v1/agents` | — | `200` → `Agent[]` |
 | `POST /api/v1/agents` | `CreateAgentRequest` (`name` required) | `201` → `Agent` |
 | `GET /api/v1/agents/{id}` | — | `200` → `Agent` \| `404` |
+| `PATCH /api/v1/agents/{id}` | `UpdateAgentRequest` (`name` required) | `200` → `Agent` \| `404` |
+| `DELETE /api/v1/agents/{id}` | — | `200` → `{"status":"archived"}` \| `404` |
+
+- **PATCH always creates a new version**: the `agents` row metadata is updated in place and a new `agent_versions` row (`version = latest + 1`) is inserted from `request.version`. The response's `latestVersion` reflects the new version. Omitted `version` fields fall back to the same defaults as create (they do NOT inherit the previous version's values — send the full desired version config).
+- **DELETE is a soft delete**: sets `status` to `"archived"`. Archived agents disappear from `GET` list/detail. Deleting an already-archived (or unknown) id returns `404`.
 
 ```ts
 Agent = {
@@ -74,9 +79,8 @@ CreateAgentRequest = {
     responseMode?: string, configJson?: unknown
   }
 }
+UpdateAgentRequest = CreateAgentRequest   // slug is ignored on update (immutable)
 ```
-
-> **Not implemented yet:** PATCH/DELETE for agents (backend Phase 1 will add them and document here first).
 
 ## Tools
 
@@ -85,6 +89,11 @@ CreateAgentRequest = {
 | `GET /api/v1/tools` | — | `200` → `Tool[]` |
 | `POST /api/v1/tools` | `CreateToolRequest` (`name` required) | `201` → `Tool` |
 | `GET /api/v1/tools/{id}` | — | `200` → `Tool` \| `404` |
+| `PATCH /api/v1/tools/{id}` | `UpdateToolRequest` (`name` required) | `200` → `Tool` \| `404` |
+| `DELETE /api/v1/tools/{id}` | — | `200` → `{"status":"archived"}` \| `404` |
+
+- **PATCH always creates a new version**: the `tools` row metadata is updated in place and a new `tool_versions` row (`version = latest + 1`) is inserted from `request.version`. Omitted `version` fields fall back to the same defaults as create — send the full desired version config.
+- **DELETE is a soft delete**: sets `status` to `"archived"`. Archived tools disappear from `GET` list/detail. Deleting an already-archived (or unknown) id returns `404`.
 
 ```ts
 Tool = {
@@ -106,9 +115,8 @@ CreateToolRequest = {
   owner?: string, tags?: string[],
   version: { /* ToolVersion fields minus id/version; secretRef is string, not null */ }
 }
+UpdateToolRequest = CreateToolRequest   // slug is ignored on update (immutable)
 ```
-
-> **Not implemented yet:** PATCH/DELETE for tools.
 
 ## Prompts (full CRUD + versions + audit)
 

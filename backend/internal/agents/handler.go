@@ -66,6 +66,56 @@ func (h Handler) Create(w http.ResponseWriter, r *http.Request) {
 	apijson.Write(w, http.StatusCreated, agent)
 }
 
+func (h Handler) Update(w http.ResponseWriter, r *http.Request) {
+	if h.pool == nil {
+		apijson.StorageUnavailable(w)
+		return
+	}
+
+	var req CreateAgentRequest
+	if err := apijson.Decode(r, &req); err != nil {
+		apijson.Error(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if req.Name == "" {
+		apijson.Error(w, http.StatusBadRequest, "name is required")
+		return
+	}
+
+	agent, err := NewRepository(h.pool).Update(r.Context(), h.workspaceID(r), r.PathValue("id"), req)
+	if err != nil {
+		if IsNotFound(err) {
+			apijson.Error(w, http.StatusNotFound, "agent not found")
+			return
+		}
+		slog.Error("failed to update agent", "error", err)
+		apijson.Error(w, http.StatusInternalServerError, "failed to update agent")
+		return
+	}
+
+	apijson.Write(w, http.StatusOK, agent)
+}
+
+func (h Handler) Delete(w http.ResponseWriter, r *http.Request) {
+	if h.pool == nil {
+		apijson.StorageUnavailable(w)
+		return
+	}
+
+	err := NewRepository(h.pool).Delete(r.Context(), h.workspaceID(r), r.PathValue("id"))
+	if err != nil {
+		if IsNotFound(err) {
+			apijson.Error(w, http.StatusNotFound, "agent not found")
+			return
+		}
+		slog.Error("failed to delete agent", "error", err)
+		apijson.Error(w, http.StatusInternalServerError, "failed to delete agent")
+		return
+	}
+
+	apijson.Write(w, http.StatusOK, map[string]string{"status": "archived"})
+}
+
 func (h Handler) Get(w http.ResponseWriter, r *http.Request) {
 	if h.pool == nil {
 		apijson.StorageUnavailable(w)

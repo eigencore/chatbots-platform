@@ -129,6 +129,70 @@ func (r Repository) Create(ctx context.Context, workspaceID string, req CreateAg
 	return agent, nil
 }
 
+func (r Repository) Update(ctx context.Context, workspaceID string, agentID string, req CreateAgentRequest) (Agent, error) {
+	if _, err := r.Get(ctx, workspaceID, agentID); err != nil {
+		return Agent{}, err
+	}
+	versionID, err := id.New("agentver")
+	if err != nil {
+		return Agent{}, err
+	}
+
+	req.applyDefaults()
+
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return Agent{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	_, err = tx.Exec(ctx, `
+		UPDATE agents SET name=$1, description=$2, status=$3, icon=$4, color=$5, owner=$6, updated_at=NOW()
+		WHERE workspace_id=$7 AND id=$8
+	`, req.Name, req.Description, req.Status, req.Icon, req.Color, req.Owner, workspaceID, agentID)
+	if err != nil {
+		return Agent{}, err
+	}
+
+	_, err = tx.Exec(ctx, `
+		INSERT INTO agent_versions (
+			id, agent_id, version, model_id, prompt_ref, prompt_version, temperature,
+			max_steps, routing_mode, response_mode, config_json, published_at
+		)
+		SELECT $1, $2, COALESCE(MAX(version), 0) + 1, $3, $4, $5, $6, $7, $8, $9, $10, NOW()
+		FROM agent_versions WHERE agent_id = $2
+	`, versionID, agentID, req.Version.ModelID, req.Version.PromptRef, req.Version.PromptVersion, req.Version.Temperature, req.Version.MaxSteps, req.Version.RoutingMode, req.Version.ResponseMode, req.Version.ConfigJSON)
+	if err != nil {
+		return Agent{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return Agent{}, err
+	}
+
+	agent, err := r.Get(ctx, workspaceID, agentID)
+	if err != nil {
+		return Agent{}, fmt.Errorf("updated agent was not found: %w", err)
+	}
+	return agent, nil
+}
+
+// Delete soft-deletes by archiving. Archived agents are excluded from reads,
+// so archiving an already-archived id reports not found.
+func (r Repository) Delete(ctx context.Context, workspaceID string, agentID string) error {
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE agents SET status='archived', updated_at=NOW()
+		WHERE workspace_id=$1 AND id=$2 AND status <> 'archived'
+	`, workspaceID, agentID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
+}
+
 type agentScanner interface {
 	Scan(dest ...any) error
 }

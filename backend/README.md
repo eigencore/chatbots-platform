@@ -46,6 +46,12 @@ go test ./...
 go run ./cmd/api
 ```
 
+Repository tests run against the docker-compose Postgres and are skipped unless `TEST_DATABASE_URL` is set:
+
+```sh
+TEST_DATABASE_URL='postgres://chatbots:chatbots@localhost:5432/chatbots_platform?sslmode=disable' go test ./...
+```
+
 Apply migrations manually (outside docker compose):
 
 ```sh
