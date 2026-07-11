@@ -1,31 +1,50 @@
 import { z } from 'zod'
 
-export const ChatStatusSchema = z.enum(['open', 'resolved', 'escalated'])
-export const ChatChannelSchema = z.enum(['intercom', 'webchat', 'slack', 'api'])
-export const ChatMessageRoleSchema = z.enum(['user', 'assistant', 'system'])
+export const ConversationStatusSchema = z.enum(['active', 'archived'])
+export const ChatMessageRoleSchema = z.enum(['user', 'assistant', 'tool'])
+
+export const TextPartSchema = z.object({ type: z.literal('text'), text: z.string() })
+export const ToolUsePartSchema = z.object({ type: z.literal('tool_use'), id: z.string(), input: z.unknown(), name: z.string() })
+export const ToolResultPartSchema = z.object({
+  content: z.unknown(),
+  isError: z.boolean().optional(),
+  toolUseId: z.string(),
+  type: z.literal('tool_result'),
+})
+export const MessagePartSchema = z.discriminatedUnion('type', [TextPartSchema, ToolUsePartSchema, ToolResultPartSchema])
+
+export const ConversationSchema = z.object({
+  agentId: z.string(),
+  createdAt: z.string(),
+  id: z.string(),
+  status: ConversationStatusSchema,
+  title: z.string(),
+  updatedAt: z.string(),
+  workspaceId: z.string(),
+})
 
 export const ChatMessageSchema = z.object({
-  content: z.string(),
+  contentJson: z.array(MessagePartSchema),
+  conversationId: z.string(),
+  createdAt: z.string(),
   id: z.string(),
+  inputTokens: z.number().nullable(),
+  model: z.string().nullable(),
+  outputTokens: z.number().nullable(),
   role: ChatMessageRoleSchema,
-  timestamp: z.string(),
+  stopReason: z.string().nullable(),
 })
 
-export const ChatConversationSchema = z.object({
-  agent: z.string(),
-  channel: ChatChannelSchema,
-  contact: z.string(),
-  costUsd: z.number(),
-  id: z.string(),
-  lastActivityAt: z.string(),
-  latencyMs: z.number(),
-  messages: z.array(ChatMessageSchema),
-  status: ChatStatusSchema,
-  tags: z.array(z.string()),
-  title: z.string(),
-})
+export const StreamMessageStartSchema = z.object({ id: z.string(), model: z.string().nullable(), role: z.literal('assistant') })
+export const StreamTextDeltaSchema = z.object({ delta: z.string() })
+export const StreamToolUseStartSchema = z.object({ id: z.string(), name: z.string() })
+export const StreamToolResultSchema = z.object({ content: z.unknown(), input: z.unknown(), isError: z.boolean().optional(), name: z.string(), toolUseId: z.string() })
+export const StreamUsageSchema = z.object({ costUsd: z.number().nullable(), inputTokens: z.number().nullable(), model: z.string(), outputTokens: z.number().nullable() })
+export const StreamMessageEndSchema = z.object({ id: z.string(), stopReason: z.string().nullable() })
+export const StreamErrorSchema = z.object({ error: z.string() })
 
-export type ChatChannel = z.infer<typeof ChatChannelSchema>
-export type ChatConversation = z.infer<typeof ChatConversationSchema>
 export type ChatMessage = z.infer<typeof ChatMessageSchema>
-export type ChatStatus = z.infer<typeof ChatStatusSchema>
+export type Conversation = z.infer<typeof ConversationSchema>
+export type ConversationStatus = z.infer<typeof ConversationStatusSchema>
+export type MessagePart = z.infer<typeof MessagePartSchema>
+export type StreamUsage = z.infer<typeof StreamUsageSchema>

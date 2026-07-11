@@ -1,179 +1,205 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
-import { ChatConversationSchema, type ChatChannel, type ChatConversation, type ChatMessage, type ChatStatus } from './ai-chat.schema'
+import { apiRequest, ApiError, getActorHeaders, getApiBaseUrl, getWorkspaceId } from '../../lib/api-client'
+import {
+  ChatMessageSchema,
+  ConversationSchema,
+  StreamErrorSchema,
+  StreamMessageEndSchema,
+  StreamMessageStartSchema,
+  StreamTextDeltaSchema,
+  StreamToolResultSchema,
+  StreamToolUseStartSchema,
+  StreamUsageSchema,
+  type ChatMessage,
+  type Conversation,
+  type ConversationStatus,
+  type StreamUsage,
+} from './ai-chat.schema'
 
-let mockConversations: ChatConversation[] = [
-  {
-    agent: 'Support Core',
-    channel: 'intercom',
-    contact: 'Mariana R.',
-    costUsd: 0.18,
-    id: 'chat-payment-delay',
-    lastActivityAt: '2026-07-08T14:05:00Z',
-    latencyMs: 1240,
-    messages: [
-      { content: 'My payment is marked late but I paid yesterday.', id: 'msg-1', role: 'user', timestamp: '2026-07-08T14:02:00Z' },
-      {
-        content: 'I can help check that. Please share the payment reference or the last four digits of the transaction.',
-        id: 'msg-2',
-        role: 'assistant',
-        timestamp: '2026-07-08T14:02:08Z',
-      },
-      { content: 'Reference is PAY-8431.', id: 'msg-3', role: 'user', timestamp: '2026-07-08T14:04:00Z' },
-    ],
-    status: 'open',
-    tags: ['payments', 'support'],
-    title: 'Payment delay verification',
-  },
-  {
-    agent: 'Risk Triage',
-    channel: 'slack',
-    contact: 'risk-ops',
-    costUsd: 0.07,
-    id: 'chat-risk-review',
-    lastActivityAt: '2026-07-08T12:30:00Z',
-    latencyMs: 980,
-    messages: [
-      { content: 'Summarize case RSK-1827 for analyst review.', id: 'msg-4', role: 'user', timestamp: '2026-07-08T12:27:00Z' },
-      {
-        content: 'Case RSK-1827 has two high-risk indicators and one missing verification artifact. Recommend manual review.',
-        id: 'msg-5',
-        role: 'assistant',
-        timestamp: '2026-07-08T12:27:06Z',
-      },
-    ],
-    status: 'escalated',
-    tags: ['risk', 'internal'],
-    title: 'Risk case summary',
-  },
-  {
-    agent: 'Support Core',
-    channel: 'webchat',
-    contact: 'anonymous visitor',
-    costUsd: 0.03,
-    id: 'chat-web-pricing',
-    lastActivityAt: '2026-07-07T17:10:00Z',
-    latencyMs: 720,
-    messages: [
-      { content: 'Where can I see financing terms?', id: 'msg-6', role: 'user', timestamp: '2026-07-07T17:08:00Z' },
-      {
-        content: 'You can review financing terms before confirming checkout. Terms vary by merchant and eligibility.',
-        id: 'msg-7',
-        role: 'assistant',
-        timestamp: '2026-07-07T17:08:04Z',
-      },
-    ],
-    status: 'resolved',
-    tags: ['web', 'pricing'],
-    title: 'Financing terms question',
-  },
-]
+const ConversationsResponseSchema = z.array(ConversationSchema)
+const ChatMessagesResponseSchema = z.array(ChatMessageSchema)
+const DeleteConversationResponseSchema = z.object({ status: z.literal('archived') })
 
-const ConversationsResponseSchema = z.array(ChatConversationSchema)
-
-type ChatFilters = {
-  channel: ChatChannel | 'all'
+export type ChatFilters = {
   query: string
-  status: ChatStatus | 'all'
+  status: ConversationStatus | 'all'
 }
 
-type CreateConversationValues = {
-  agent: string
-  channel: ChatChannel
-  contact: string
-  message: string
-  title: string
+export type CreateConversationValues = {
+  agentId: string
+  title?: string
 }
 
-async function fetchConversations(filters: ChatFilters): Promise<ChatConversation[]> {
-  await new Promise((resolve) => setTimeout(resolve, 100))
+export type UpdateConversationValues = {
+  status?: ConversationStatus
+  title?: string
+}
 
+export type StreamingToolCall = {
+  content?: unknown
+  id: string
+  input?: unknown
+  isError?: boolean
+  name: string
+  pending: boolean
+}
+
+export type StreamingChatState = {
+  assistantMessageId: string | null
+  model: string | null
+  stopReason: string | null
+  text: string
+  tools: StreamingToolCall[]
+  usage: StreamUsage | null
+}
+
+export type StreamHandlers = {
+  onEvent?: (state: StreamingChatState) => void
+}
+
+async function fetchConversations(filters: ChatFilters): Promise<Conversation[]> {
+  const conversations = await apiRequest('/api/v1/conversations', { responseSchema: ConversationsResponseSchema })
   const normalizedQuery = filters.query.trim().toLowerCase()
-  const filteredConversations = mockConversations.filter((conversation) => {
-    const matchesChannel = filters.channel === 'all' || conversation.channel === filters.channel
+
+  return conversations.filter((conversation) => {
     const matchesStatus = filters.status === 'all' || conversation.status === filters.status
-    const matchesQuery =
-      normalizedQuery.length === 0 ||
-      [
-        conversation.title,
-        conversation.contact,
-        conversation.agent,
-        conversation.channel,
-        ...conversation.tags,
-        ...conversation.messages.map((message) => message.content),
-      ].some((value) => value.toLowerCase().includes(normalizedQuery))
-
-    return matchesChannel && matchesStatus && matchesQuery
+    const matchesQuery = normalizedQuery.length === 0 || [conversation.title, conversation.agentId].some((value) => value.toLowerCase().includes(normalizedQuery))
+    return matchesStatus && matchesQuery
   })
-
-  return ConversationsResponseSchema.parse(filteredConversations)
 }
 
-async function createConversation(values: CreateConversationValues): Promise<ChatConversation> {
-  await new Promise((resolve) => setTimeout(resolve, 140))
-  const now = new Date().toISOString()
-  const conversation = ChatConversationSchema.parse({
-    agent: values.agent,
-    channel: values.channel,
-    contact: values.contact,
-    costUsd: 0.01,
-    id: `chat-${values.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-${Date.now()}`,
-    lastActivityAt: now,
-    latencyMs: 0,
-    messages: [{ content: values.message, id: `msg-${Date.now()}`, role: 'user', timestamp: now }],
-    status: 'open',
-    tags: ['manual'],
-    title: values.title,
-  })
-  mockConversations = [conversation, ...mockConversations]
-  return conversation
+async function createConversation(values: CreateConversationValues): Promise<Conversation> {
+  return apiRequest('/api/v1/conversations', { body: values, method: 'POST', responseSchema: ConversationSchema })
 }
 
-async function sendMessage(conversationId: string, content: string): Promise<ChatConversation> {
-  await new Promise((resolve) => setTimeout(resolve, 180))
-  const existingConversation = mockConversations.find((conversation) => conversation.id === conversationId)
-
-  if (!existingConversation) {
-    throw new Error('Conversation not found')
-  }
-
-  const now = new Date().toISOString()
-  const userMessage: ChatMessage = { content, id: `msg-user-${Date.now()}`, role: 'user', timestamp: now }
-  const assistantMessage: ChatMessage = {
-    content: `Mock ${existingConversation.agent} response: I received "${content}" and would answer using the configured prompts, skills and tools.`,
-    id: `msg-assistant-${Date.now()}`,
-    role: 'assistant',
-    timestamp: new Date(Date.now() + 1000).toISOString(),
-  }
-  const updatedConversation = ChatConversationSchema.parse({
-    ...existingConversation,
-    costUsd: Number((existingConversation.costUsd + 0.02).toFixed(2)),
-    lastActivityAt: now,
-    latencyMs: 860,
-    messages: [...existingConversation.messages, userMessage, assistantMessage],
-    status: 'open',
-  })
-  mockConversations = mockConversations.map((conversation) => (conversation.id === conversationId ? updatedConversation : conversation))
-  return updatedConversation
+async function updateConversation(conversationId: string, values: UpdateConversationValues): Promise<Conversation> {
+  return apiRequest(`/api/v1/conversations/${conversationId}`, { body: values, method: 'PATCH', responseSchema: ConversationSchema })
 }
 
-async function updateConversationStatus(conversationId: string, status: ChatStatus): Promise<ChatConversation> {
-  await new Promise((resolve) => setTimeout(resolve, 100))
-  const existingConversation = mockConversations.find((conversation) => conversation.id === conversationId)
+async function deleteConversation(conversationId: string): Promise<void> {
+  await apiRequest(`/api/v1/conversations/${conversationId}`, { method: 'DELETE', responseSchema: DeleteConversationResponseSchema })
+}
 
-  if (!existingConversation) {
-    throw new Error('Conversation not found')
+async function fetchMessages(conversationId: string): Promise<ChatMessage[]> {
+  return apiRequest(`/api/v1/conversations/${conversationId}/messages`, { responseSchema: ChatMessagesResponseSchema })
+}
+
+export async function sendChatMessageStream(
+  conversationId: string,
+  content: string,
+  signal: AbortSignal,
+  handlers: StreamHandlers = {},
+): Promise<StreamingChatState> {
+  const headers = new Headers()
+  headers.set('Content-Type', 'application/json')
+  headers.set('X-Workspace-ID', getWorkspaceId())
+  for (const [key, value] of Object.entries(getActorHeaders())) headers.set(key, value)
+
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/conversations/${conversationId}/messages`, {
+    body: JSON.stringify({ content }),
+    credentials: 'include',
+    headers,
+    method: 'POST',
+    signal,
+  })
+
+  if (!response.ok) {
+    const message = await readErrorMessage(response)
+    throw new ApiError(message, response.status >= 400 && response.status < 500 ? 'client' : 'server', response.status)
   }
 
-  const updatedConversation = ChatConversationSchema.parse({ ...existingConversation, lastActivityAt: new Date().toISOString(), status })
-  mockConversations = mockConversations.map((conversation) => (conversation.id === conversationId ? updatedConversation : conversation))
-  return updatedConversation
+  if (!response.body) {
+    throw new ApiError('Streaming response was empty', 'parse', response.status)
+  }
+
+  return readSseStream(response.body, handlers)
+}
+
+async function readSseStream(body: ReadableStream<Uint8Array>, handlers: StreamHandlers): Promise<StreamingChatState> {
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let state: StreamingChatState = { assistantMessageId: null, model: null, stopReason: null, text: '', tools: [], usage: null }
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const frames = buffer.split(/\r?\n\r?\n/)
+    buffer = frames.pop() ?? ''
+    for (const frame of frames) {
+      if (frame.trim().length === 0 || frame.startsWith(':')) continue
+      state = applySseFrame(state, frame)
+      handlers.onEvent?.(state)
+    }
+  }
+
+  if (buffer.trim().length > 0 && !buffer.startsWith(':')) {
+    state = applySseFrame(state, buffer)
+    handlers.onEvent?.(state)
+  }
+
+  return state
+}
+
+function applySseFrame(state: StreamingChatState, frame: string): StreamingChatState {
+  const event = frame.split('\n').find((line) => line.startsWith('event:'))?.slice('event:'.length).trim()
+  const data = frame.split('\n').filter((line) => line.startsWith('data:')).map((line) => line.slice('data:'.length).trim()).join('\n')
+  if (!event || data.length === 0) return state
+
+  const payload = JSON.parse(data) as unknown
+  switch (event) {
+    case 'message_start': {
+      const parsed = StreamMessageStartSchema.parse(payload)
+      return { ...state, assistantMessageId: parsed.id, model: parsed.model }
+    }
+    case 'text_delta': {
+      const parsed = StreamTextDeltaSchema.parse(payload)
+      return { ...state, text: `${state.text}${parsed.delta}` }
+    }
+    case 'tool_use_start': {
+      const parsed = StreamToolUseStartSchema.parse(payload)
+      return { ...state, tools: [...state.tools, { id: parsed.id, name: parsed.name, pending: true }] }
+    }
+    case 'tool_result': {
+      const parsed = StreamToolResultSchema.parse(payload)
+      return {
+        ...state,
+        tools: state.tools.map((tool) => tool.id === parsed.toolUseId ? { ...tool, content: parsed.content, input: parsed.input, isError: parsed.isError ?? false, pending: false } : tool),
+      }
+    }
+    case 'usage':
+      return { ...state, usage: StreamUsageSchema.parse(payload) }
+    case 'message_end': {
+      const parsed = StreamMessageEndSchema.parse(payload)
+      return { ...state, assistantMessageId: parsed.id, stopReason: parsed.stopReason }
+    }
+    case 'error':
+      throw new Error(StreamErrorSchema.parse(payload).error)
+    default:
+      return state
+  }
+}
+
+async function readErrorMessage(response: Response): Promise<string> {
+  try {
+    const payload = z.object({ error: z.string() }).safeParse(await response.json())
+    return payload.success ? payload.data.error : `Request failed with ${response.status}`
+  } catch {
+    return `Request failed with ${response.status}`
+  }
 }
 
 export function useChatConversations(filters: ChatFilters) {
+  return useQuery({ queryFn: () => fetchConversations(filters), queryKey: ['ai-chat', getWorkspaceId(), filters] })
+}
+
+export function useChatMessages(conversationId: string | null) {
   return useQuery({
-    queryFn: () => fetchConversations(filters),
-    queryKey: ['ai-chat', filters],
+    enabled: Boolean(conversationId),
+    queryFn: () => fetchMessages(conversationId ?? ''),
+    queryKey: ['ai-chat-messages', getWorkspaceId(), conversationId],
   })
 }
 
@@ -182,18 +208,15 @@ export function useCreateChatConversation() {
   return useMutation({ mutationFn: createConversation, onSuccess: async () => queryClient.invalidateQueries({ queryKey: ['ai-chat'] }) })
 }
 
-export function useSendChatMessage() {
+export function useUpdateChatConversation() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ content, conversationId }: { content: string; conversationId: string }) => sendMessage(conversationId, content),
+    mutationFn: ({ conversationId, values }: { conversationId: string; values: UpdateConversationValues }) => updateConversation(conversationId, values),
     onSuccess: async () => queryClient.invalidateQueries({ queryKey: ['ai-chat'] }),
   })
 }
 
-export function useUpdateChatStatus() {
+export function useDeleteChatConversation() {
   const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: ({ conversationId, status }: { conversationId: string; status: ChatStatus }) => updateConversationStatus(conversationId, status),
-    onSuccess: async () => queryClient.invalidateQueries({ queryKey: ['ai-chat'] }),
-  })
+  return useMutation({ mutationFn: deleteConversation, onSuccess: async () => queryClient.invalidateQueries({ queryKey: ['ai-chat'] }) })
 }

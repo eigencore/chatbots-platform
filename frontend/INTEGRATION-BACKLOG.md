@@ -30,11 +30,11 @@ Source of truth: `docs/api-contracts.md`. Do not consume endpoints until documen
 - Contacts: documented CRUD endpoints are integrated, including `phone` and backend `consent` mapped to the existing UI consent field.
 - Audit logs: global `GET /api/v1/audit-events` feed is integrated with documented filters for `resource_type`, `action`, and `limit`.
 - Auth: login, bootstrap register, logout, `/auth/me`, route guarding, real account menu, role-aware channel/settings UI, and real workspace selection from org memberships are integrated.
+- AI chat: conversations list/create/rename/archive/delete, persisted messages, SSE streaming turns, tool-use/result blocks, abort/Stop, and usage display are integrated.
 
 ## Contract-blocked
 
 - Dashboard stats: dashboard/stat endpoints are not documented; keep existing mock behavior.
-- AI chat: conversation and streaming endpoints are now documented; frontend integration is pending.
 - Knowledge base vector search and async ingestion controls are now documented; RAG/search UI integration is pending.
 - MCP test/discover endpoints are documented in the MCP section, but the Not implemented section still lists MCP test/discover. Treat as blocked until the contract is internally consistent.
 - Channel webhook ingestion endpoints are not documented; do not consume channel events beyond the documented channel metadata fields.
