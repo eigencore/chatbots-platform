@@ -65,6 +65,10 @@ services:
       LOG_LEVEL: debug
       QUEUE_DRIVER: postgres
       WORKER_CONCURRENCY: 4
+      # LLM provider keys for OCR runs, from the git-ignored .env (see .env.example)
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
 
 volumes:
   postgres_data:

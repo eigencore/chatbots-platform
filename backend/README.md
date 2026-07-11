@@ -37,6 +37,8 @@ docker compose up --build
 
 This starts local PostgreSQL 18.4 (matching the current Cloud SQL for PostgreSQL default major/minor version), runs database migrations via the `migrate` service ([golang-migrate](https://github.com/golang-migrate/migrate)), and then starts the backend. See `migrations/README.md` for migration conventions and manual commands.
 
+For the worker to execute OCR runs against real LLM providers, copy `../.env.example` to `../.env` (git-ignored) and fill in the provider API keys — docker compose injects them into the worker automatically.
+
 PostgreSQL 18+ Docker images expect the persistent volume at `/var/lib/postgresql`, not `/var/lib/postgresql/data`, so the compose file uses the 18-compatible mount layout.
 
 Reset local data and re-run migrations from scratch:
