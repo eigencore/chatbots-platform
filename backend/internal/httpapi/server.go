@@ -98,7 +98,11 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.
 	mux.HandleFunc("PATCH /api/v1/mcp-servers/{id}", mcpHandler.Update)
 	mux.HandleFunc("DELETE /api/v1/mcp-servers/{id}", mcpHandler.Delete)
 
-	kbHandler := knowledgebases.NewHandler(pool, workspaceID)
+	embedders := llmruntime.EmbedderSet{
+		"openai": llmruntime.NewOpenAIEmbedder(),
+		"google": llmruntime.NewGoogleEmbedder(),
+	}
+	kbHandler := knowledgebases.NewHandler(pool, workspaceID, queueClient, embedders)
 	mux.HandleFunc("GET /api/v1/knowledge-bases", kbHandler.List)
 	mux.HandleFunc("POST /api/v1/knowledge-bases", kbHandler.Create)
 	mux.HandleFunc("GET /api/v1/knowledge-bases/{id}", kbHandler.Get)
@@ -107,6 +111,7 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.
 	mux.HandleFunc("GET /api/v1/knowledge-bases/{id}/documents", kbHandler.ListDocuments)
 	mux.HandleFunc("POST /api/v1/knowledge-bases/{id}/documents", kbHandler.CreateDocument)
 	mux.HandleFunc("DELETE /api/v1/knowledge-bases/{id}/documents/{docId}", kbHandler.DeleteDocument)
+	mux.HandleFunc("POST /api/v1/knowledge-bases/{id}/search", kbHandler.Search)
 
 	contactsHandler := contacts.NewHandler(pool, workspaceID)
 	mux.HandleFunc("GET /api/v1/contacts", contactsHandler.List)

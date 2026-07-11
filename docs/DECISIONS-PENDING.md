@@ -30,6 +30,10 @@ The Phase-2 spec sketched `model_prices(model_id, ..., effective_from)`, but mig
 
 llmruntime providers read `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GOOGLE_API_KEY` from the environment, same as ocrexec. The per-organization Secret Manager path (architecture.md §6) stays open — needs the secrets resolver that tool `secret_ref` execution also waits on.
 
+### 2026-07-11 — RAG v0: one `halfvec(1536)` column, dims requested via MRL
+
+rag-design.md §3 left the mixed-dims question open (it sketched `halfvec(3072)` + "constrain v0 to models ≤ 3072"). v0 standardizes the column at **`halfvec(1536)`** and asks providers for 1536-dim vectors through their `dimensions` / MRL parameter (`text-embedding-3-*`, `gemini-embedding` support it). KB configs with `embeddingDims > 1536` are rejected with 400. Rationale: half the index memory, and every supported model can emit 1536. Reverse: widen the column (new migration re-creating the HNSW index) or split tables by dims-family as the design doc anticipates.
+
 ## Open (need a real decision)
 
 - **Prompts audit unification** — every domain (agents, tools, ocr, skills, channels, mcp-servers, knowledge-bases, contacts) writes to `audit_events`; prompts keep their own dedicated `prompt_audit_events` + git mirror. Decide whether prompts should dual-write to the global feed.

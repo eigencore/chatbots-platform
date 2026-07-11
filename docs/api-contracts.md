@@ -396,46 +396,79 @@ UpsertMcpServerRequest = {
 }
 ```
 
-## Knowledge bases
+## Knowledge bases (RAG)
 
-> Storage CRUD only. Vector search is **deferred** until the pgvector index strategy is decided (see [DECISIONS-PENDING.md](./DECISIONS-PENDING.md)); document content is stored ready for chunking/embedding.
+> Implements [rag-design.md](./rag-design.md): pgvector `halfvec` + HNSW, Postgres FTS, hybrid search with RRF fusion. Documents are ingested **asynchronously by the worker** (`kb.ingest_document`): parse → chunk (per-KB config) → embed in batches → atomic chunk replace. Changing a KB's `embeddingModel`/`embeddingDims` enqueues a re-embed sweep of stale chunks.
 
 | Method & path | Request | Response |
 |---|---|---|
 | `GET /api/v1/knowledge-bases` | — | `200` → `KnowledgeBase[]` |
-| `POST /api/v1/knowledge-bases` | `UpsertKnowledgeBaseRequest` (`name` required) | `201` → `KnowledgeBase` |
+| `POST /api/v1/knowledge-bases` | `UpsertKnowledgeBaseRequest` (`name` required) | `201` → `KnowledgeBase` \| `400` invalid embedding config |
 | `GET /api/v1/knowledge-bases/{id}` | — | `200` → `KnowledgeBase` \| `404` |
 | `PATCH /api/v1/knowledge-bases/{id}` | `UpsertKnowledgeBaseRequest` (`name` required) | `200` → `KnowledgeBase` \| `404` |
 | `DELETE /api/v1/knowledge-bases/{id}` | — | `200` → `{"status":"archived"}` \| `404` (soft delete) |
 | `GET /api/v1/knowledge-bases/{id}/documents` | — | `200` → `KBDocument[]` \| `404` |
-| `POST /api/v1/knowledge-bases/{id}/documents` | `CreateKBDocumentRequest` (`title` required) | `201` → `KBDocument` \| `404` |
-| `DELETE /api/v1/knowledge-bases/{id}/documents/{docId}` | — | `200` → `{"status":"deleted"}` \| `404` (hard delete) |
+| `POST /api/v1/knowledge-bases/{id}/documents` | `CreateKBDocumentRequest` (`title` required) | `202` → `KBDocument` (status `"pending"`, ingestion queued) \| `404` \| `409` duplicate content in this KB |
+| `DELETE /api/v1/knowledge-bases/{id}/documents/{docId}` | — | `200` → `{"status":"deleted"}` \| `404` (hard delete, removes its chunks) |
+| `POST /api/v1/knowledge-bases/{id}/search` | `SearchRequest` | `200` → `SearchResponse` \| `404` \| `400` |
 
 ```ts
 KnowledgeBase = {
   id: string, workspaceId: string, slug: string, name: string, description: string,
   source: string,            // "documents" | "website" | "database" | "manual"
   status: string,            // "draft" | "ready" | "indexing" | "failed" | "archived"
-  embeddingModel: string,    // per-KB configuration (v1 lesson #7)
+  embeddingProvider: string, // "openai" | "google" — per-KB configuration (v1 lesson #7)
+  embeddingModel: string,    // e.g. "openai/text-embedding-3-small"
+  embeddingDims: number,     // <= 1536 (column limit; see rag decision log)
+  chunkSize: number,         // target tokens per chunk (default 500)
+  chunkOverlap: number,      // overlap tokens (default 50)
+  ftsLanguage: string,       // Postgres regconfig for the keyword leg (default "simple")
   vectorStore: string,       // always "pgvector"
   owner: string, tags: string[], agentIds: string[],
-  documentCount: number,     // derived from kb_documents
-  chunkCount: number,        // 0 until indexing lands
+  documentCount: number, chunkCount: number,
   lastIndexedAt: string | null,
   createdAt: string, updatedAt: string
 }
 UpsertKnowledgeBaseRequest = {
   slug?: string, name: string, description?: string, source?: string, status?: string,
-  embeddingModel?: string, owner?: string, tags?: string[], agentIds?: string[]
+  embeddingProvider?: string, embeddingModel?: string, embeddingDims?: number,
+  chunkSize?: number, chunkOverlap?: number, ftsLanguage?: string,
+  owner?: string, tags?: string[], agentIds?: string[]
 }
 KBDocument = {
   id: string, knowledgeBaseId: string, title: string, sourceUri: string,
   mimeType: string, content: string,
-  status: string,            // "pending" | "indexed" | "failed"
+  sourceType: string,        // "text" | "url" | "file"
+  status: string,            // "pending" | "processing" | "ready" | "failed" | "dead_lettered"
+  errorMessage: string | null,
+  chunkCount: number,
   createdAt: string, updatedAt: string
 }
-CreateKBDocumentRequest = { title: string, sourceUri?: string, mimeType?: string, content?: string }
+CreateKBDocumentRequest = {
+  title: string, sourceUri?: string, mimeType?: string, content?: string,
+  sourceType?: string        // default "text"; "url" fetches sourceUri at ingestion
+}
+SearchRequest = {
+  query: string,             // required
+  topK?: number,             // default 8, max 50
+  mode?: string,             // "hybrid" (default) | "semantic" | "keyword"
+  efSearch?: number          // HNSW recall knob, default 40
+}
+SearchResponse = {
+  mode: string,
+  results: {
+    chunkId: string, documentId: string, documentName: string,
+    content: string, chunkIndex: number,
+    score: number,                    // RRF-fused (k=60) or single-leg score
+    semanticRank: number | null,      // per-leg ranks so the UI can show WHY it matched
+    keywordRank: number | null,
+    metadataJson: unknown
+  }[]
+}
 ```
+
+- `embeddingDims` is capped at **1536** (the `halfvec(1536)` column): providers are asked for 1536-dim embeddings via their `dimensions`/MRL parameter; configs the column can't hold are rejected with `400`.
+- Search legs: semantic = cosine over HNSW with `SET LOCAL hnsw.ef_search` + `iterative_scan=relaxed_order`; keyword = `websearch_to_tsquery(kb.ftsLanguage, query)` ranked by `ts_rank_cd`; hybrid fuses both with RRF (k=60) in SQL. The query embedding is requested **before** any DB connection is taken.
 
 ## Contacts
 
@@ -541,4 +574,4 @@ AuditEvent = {
 
 ## Not implemented (do not consume)
 
-KB vector search, channel webhook ingestion, MCP test/discover. Each will be documented here before its endpoints exist.
+Channel webhook ingestion, MCP test/discover. Each will be documented here before its endpoints exist.

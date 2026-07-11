@@ -1,6 +1,10 @@
 services:
   postgres:
-    image: postgres:18.4-alpine
+    # pgvector/pgvector:pg18 = official postgres:18 + the pgvector extension
+    # (>= 0.8, required by rag-design.md). NOTE: this image is Debian-based
+    # while the previous one was Alpine (musl); text collations differ, so
+    # reset the local volume once when switching: docker compose down -v
+    image: pgvector/pgvector:pg18
     environment:
       POSTGRES_DB: chatbots_platform
       POSTGRES_USER: chatbots

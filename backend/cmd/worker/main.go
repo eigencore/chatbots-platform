@@ -9,6 +9,8 @@ import (
 
 	"github.com/aleon/chatbots-platform/backend/internal/config"
 	"github.com/aleon/chatbots-platform/backend/internal/db"
+	"github.com/aleon/chatbots-platform/backend/internal/kbingest"
+	"github.com/aleon/chatbots-platform/backend/internal/llmruntime"
 	"github.com/aleon/chatbots-platform/backend/internal/ocrexec"
 	"github.com/aleon/chatbots-platform/backend/internal/queue"
 	"github.com/aleon/chatbots-platform/backend/internal/worker"
@@ -59,6 +61,20 @@ func main() {
 	)
 	if err := w.Register(ocrexec.NewHandler(ocrexec.NewRunner(pool, providers))); err != nil {
 		logger.Error("failed to register OCR handler", "error", err)
+		os.Exit(1)
+	}
+
+	embedders := llmruntime.EmbedderSet{
+		"openai": llmruntime.NewOpenAIEmbedder(),
+		"google": llmruntime.NewGoogleEmbedder(),
+	}
+	kbRunner := kbingest.NewRunner(pool, embedders)
+	if err := w.Register(kbingest.NewIngestHandler(kbRunner)); err != nil {
+		logger.Error("failed to register KB ingest handler", "error", err)
+		os.Exit(1)
+	}
+	if err := w.Register(kbingest.NewReembedHandler(kbRunner)); err != nil {
+		logger.Error("failed to register KB re-embed handler", "error", err)
 		os.Exit(1)
 	}
 

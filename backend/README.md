@@ -39,7 +39,9 @@ From the repository root:
 docker compose up --build
 ```
 
-This starts local PostgreSQL 18.4 (matching the current Cloud SQL for PostgreSQL default major/minor version), runs database migrations via the `migrate` service ([golang-migrate](https://github.com/golang-migrate/migrate)), and then starts the backend. See `migrations/README.md` for migration conventions and manual commands.
+This starts local PostgreSQL 18 with the [pgvector](https://github.com/pgvector/pgvector) extension (`pgvector/pgvector:pg18`, required by the RAG layer), runs database migrations via the `migrate` service ([golang-migrate](https://github.com/golang-migrate/migrate)), and then starts the backend. See `migrations/README.md` for migration conventions and manual commands.
+
+> Upgrading from the previous `postgres:18.4-alpine` image? Reset the volume once (`docker compose down -v`) — the pgvector image is Debian-based and text collations differ from Alpine/musl.
 
 For the worker to execute OCR runs against real LLM providers, copy `../.env.example` to `../.env` (git-ignored) and fill in the provider API keys — docker compose injects them into the worker automatically.
 
@@ -101,7 +103,8 @@ The full endpoint catalog with request/response shapes lives in `../docs/api-con
 
 - auth: local email+password (argon2id) behind a pluggable `IdentityProvider`, server-side sessions (cookie + Bearer), organizations/members/invitations, org-role RBAC enforced when `AUTH_MODE=required`
 - health (`/healthz`, `/readyz`) and the static LLM catalog (`/api/v1/llm/*`)
-- agents, tools, prompts, skills, channels, mcp-servers, knowledge-bases (storage CRUD; vector search deferred), contacts — full CRUD under `/api/v1/*`
+- agents, tools, prompts, skills, channels, mcp-servers, contacts — full CRUD under `/api/v1/*`
+- knowledge bases (RAG per `../docs/rag-design.md`): per-KB embedding/chunking config, async document ingestion in the worker (`kb.ingest_document`: parse → chunk → embed ≤100/batch → atomic replace; re-embed sweep on model change), and `POST /api/v1/knowledge-bases/{id}/search` — hybrid pgvector HNSW + FTS with RRF fusion
 - AI chat: conversations + SSE streaming (`POST /api/v1/conversations/{id}/messages`) running the agent loop — model from the agent version, prompt by `promptRef`, tools from `agent_capabilities` executed through `toolexec` — against Anthropic/OpenAI/Google with per-call `llm_calls` tracing (tokens, latency, USD cost from `model_prices`)
 - OCR: extractors, bindings, runs (executed asynchronously by the worker with provider fallback, token/latency/USD-cost metrics), taxonomy classes
 - global audit feed (`GET /api/v1/audit-events`), fed by domain mutations
@@ -112,5 +115,4 @@ Domain model notes live in `docs/domain-model.md`.
 Not implemented yet:
 
 - channel webhook ingestion
-- agent execution runtime
-- knowledge-base vector search (pgvector index strategy pending — see `../docs/DECISIONS-PENDING.md`)
+- MCP tool discovery/execution (registration CRUD exists)
