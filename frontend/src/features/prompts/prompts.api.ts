@@ -1,43 +1,29 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
+import { apiRequest, getWorkspaceId } from '../../lib/api-client'
 import {
   PromptAuditEventSchema,
+  PromptApiSchema,
   PromptFormSchema,
   PromptSchema,
   PromptVersionSchema,
   type Prompt,
+  type PromptApi,
   type PromptAuditEvent,
   type PromptFormValues,
   type PromptStatus,
   type PromptVersion,
 } from './prompt.schema'
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:18080'
-const PromptsResponseSchema = z.array(PromptSchema)
+const PromptsResponseSchema = z.array(PromptApiSchema)
 const PromptVersionsResponseSchema = z.array(PromptVersionSchema)
 const PromptAuditResponseSchema = z.array(PromptAuditEventSchema)
+const DeletePromptResponseSchema = z.object({ status: z.literal('deleted') })
 
 type PromptFilters = {
   folder: string
   query: string
   status: PromptStatus | 'all'
-}
-
-function headers(): HeadersInit {
-  return {
-    'Content-Type': 'application/json',
-    'X-Actor-Email': 'local-dev@chatbots-platform.local',
-    'X-Actor-ID': 'local-dev',
-  }
-}
-
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, { ...options, headers: { ...headers(), ...options?.headers } })
-  if (!response.ok) {
-    const payload = await response.json().catch(() => null)
-    throw new Error(payload?.error ?? `Request failed with ${response.status}`)
-  }
-  return response.json() as Promise<T>
 }
 
 function toBackendPayload(values: PromptFormValues) {
@@ -49,15 +35,35 @@ function toBackendPayload(values: PromptFormValues) {
     folder: parsed.folder,
     name: parsed.name,
     owner: parsed.owner,
-    status: parsed.status,
+    status: parsed.status === 'published' ? 'active' : parsed.status,
     tags: parsed.tags,
     template: parsed.template,
     variables: parsed.variables,
   }
 }
 
+export function fromPromptApi(prompt: PromptApi): Prompt {
+  return PromptSchema.parse({
+    agent: prompt.agent,
+    description: prompt.description,
+    editorMode: prompt.editorMode,
+    folder: prompt.folder,
+    gitCommitSha: prompt.gitCommitSha,
+    id: prompt.id,
+    name: prompt.name,
+    owner: prompt.owner,
+    status: prompt.status === 'active' ? 'published' : prompt.status === 'deleted' ? 'archived' : prompt.status,
+    tags: prompt.tags,
+    template: prompt.template,
+    updatedAt: prompt.updatedAt,
+    variables: prompt.variables,
+    version: prompt.version,
+    versionId: prompt.versionId,
+  })
+}
+
 async function fetchPrompts(filters: PromptFilters): Promise<Prompt[]> {
-  const prompts = PromptsResponseSchema.parse(await request<unknown>('/api/v1/prompts'))
+  const prompts = (await apiRequest('/api/v1/prompts', { responseSchema: PromptsResponseSchema })).map(fromPromptApi)
   const normalizedQuery = filters.query.trim().toLowerCase()
   return prompts.filter((prompt) => {
     const matchesStatus = filters.status === 'all' || prompt.status === filters.status
@@ -73,39 +79,31 @@ async function fetchPrompts(filters: PromptFilters): Promise<Prompt[]> {
 }
 
 async function createPrompt(values: PromptFormValues): Promise<Prompt> {
-  return PromptSchema.parse(
-    await request('/api/v1/prompts', {
-      body: JSON.stringify(toBackendPayload(values)),
-      method: 'POST',
-    }),
-  )
+  return fromPromptApi(await apiRequest('/api/v1/prompts', { body: toBackendPayload(values), method: 'POST', responseSchema: PromptApiSchema }))
 }
 
 async function updatePrompt(promptId: string, values: PromptFormValues): Promise<Prompt> {
-  return PromptSchema.parse(
-    await request(`/api/v1/prompts/${promptId}`, {
-      body: JSON.stringify(toBackendPayload(values)),
-      method: 'PATCH',
-    }),
+  return fromPromptApi(
+    await apiRequest(`/api/v1/prompts/${promptId}`, { body: toBackendPayload(values), method: 'PATCH', responseSchema: PromptApiSchema }),
   )
 }
 
 async function deletePrompt(promptId: string): Promise<void> {
-  await request(`/api/v1/prompts/${promptId}`, { method: 'DELETE' })
+  await apiRequest(`/api/v1/prompts/${promptId}`, { method: 'DELETE', responseSchema: DeletePromptResponseSchema })
 }
 
 async function fetchPromptVersions(promptId: string): Promise<PromptVersion[]> {
-  return PromptVersionsResponseSchema.parse(await request<unknown>(`/api/v1/prompts/${promptId}/versions`))
+  return apiRequest(`/api/v1/prompts/${promptId}/versions`, { responseSchema: PromptVersionsResponseSchema })
 }
 
 async function fetchPromptAudit(promptId: string): Promise<PromptAuditEvent[]> {
-  return PromptAuditResponseSchema.parse(await request<unknown>(`/api/v1/prompts/${promptId}/audit`))
+  return apiRequest(`/api/v1/prompts/${promptId}/audit`, { responseSchema: PromptAuditResponseSchema })
 }
 
 export function usePrompts(filters: PromptFilters) {
   return useQuery({
     queryFn: () => fetchPrompts(filters),
-    queryKey: ['prompts', filters],
+    queryKey: ['prompts', getWorkspaceId(), filters],
   })
 }
 
@@ -113,7 +111,7 @@ export function usePromptVersions(promptId: string | null) {
   return useQuery({
     enabled: Boolean(promptId),
     queryFn: () => fetchPromptVersions(promptId ?? ''),
-    queryKey: ['prompts', promptId, 'versions'],
+    queryKey: ['prompts', getWorkspaceId(), promptId, 'versions'],
   })
 }
 
@@ -121,7 +119,7 @@ export function usePromptAudit(promptId: string | null) {
   return useQuery({
     enabled: Boolean(promptId),
     queryFn: () => fetchPromptAudit(promptId ?? ''),
-    queryKey: ['prompts', promptId, 'audit'],
+    queryKey: ['prompts', getWorkspaceId(), promptId, 'audit'],
   })
 }
 

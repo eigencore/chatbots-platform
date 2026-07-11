@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 export const PromptStatusSchema = z.enum(['published', 'draft', 'archived'])
+export const PromptApiStatusSchema = z.enum(['active', 'draft', 'archived', 'deleted'])
 export const PromptEditorModeSchema = z.enum(['markdown', 'xml', 'plain'])
 
 export const PromptSchema = z.object({
@@ -22,6 +23,27 @@ export const PromptSchema = z.object({
 })
 
 export const PromptFormSchema = PromptSchema.omit({ id: true, updatedAt: true })
+
+export const PromptApiSchema = z.object({
+  agent: z.string(),
+  createdAt: z.string(),
+  description: z.string(),
+  editorMode: PromptEditorModeSchema,
+  folder: z.string(),
+  gitCommitSha: z.string().nullable(),
+  id: z.string(),
+  name: z.string(),
+  owner: z.string(),
+  slug: z.string(),
+  status: PromptApiStatusSchema,
+  tags: z.array(z.string()),
+  template: z.string(),
+  updatedAt: z.string(),
+  variables: z.array(z.string()),
+  version: z.string(),
+  versionId: z.string(),
+  workspaceId: z.string(),
+})
 
 export const PromptVersionSchema = z.object({
   changeSummary: z.string(),
@@ -50,6 +72,7 @@ export const PromptAuditEventSchema = z.object({
 
 export type Prompt = z.infer<typeof PromptSchema>
 export type PromptAuditEvent = z.infer<typeof PromptAuditEventSchema>
+export type PromptApi = z.infer<typeof PromptApiSchema>
 export type PromptEditorMode = z.infer<typeof PromptEditorModeSchema>
 export type PromptFormValues = z.infer<typeof PromptFormSchema>
 export type PromptStatus = z.infer<typeof PromptStatusSchema>

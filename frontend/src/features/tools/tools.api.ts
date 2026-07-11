@@ -1,63 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
-import { ToolFormSchema, ToolSchema, type Tool, type ToolFormValues, type ToolStatus } from './tool.schema'
+import { apiRequest, getWorkspaceId } from '../../lib/api-client'
+import { ToolApiSchema, ToolFormSchema, ToolSchema, type Tool, type ToolApi, type ToolFormValues, type ToolStatus } from './tool.schema'
 
-let mockTools: Tool[] = [
-  {
-    agents: ['Support Core'],
-    authMode: 'service_account',
-    description: 'Reads payment status, installments and retry windows from the payments service.',
-    environment: 'production',
-    id: 'tool-payment-status',
-    inputSchema: '{ customer_id: string, payment_id?: string }',
-    name: 'payment_status',
-    owner: 'Payments',
-    status: 'enabled',
-    tags: ['payments', 'read-only', 'support'],
-    updatedAt: '2026-07-08T12:00:00Z',
-  },
-  {
-    agents: ['Support Core'],
-    authMode: 'service_account',
-    description: 'Creates an escalation ticket with conversation context and policy reason.',
-    environment: 'production',
-    id: 'tool-ticket-escalation',
-    inputSchema: '{ conversation_id: string, reason: string, priority: "low" | "normal" | "high" }',
-    name: 'ticket_escalation',
-    owner: 'CX Ops',
-    status: 'enabled',
-    tags: ['tickets', 'write', 'escalation'],
-    updatedAt: '2026-07-07T15:10:00Z',
-  },
-  {
-    agents: ['Risk Triage'],
-    authMode: 'api_key',
-    description: 'Retrieves risk score and reason codes for internal triage workflows.',
-    environment: 'staging',
-    id: 'tool-risk-score',
-    inputSchema: '{ customer_id: string, case_id: string }',
-    name: 'risk_score',
-    owner: 'Risk',
-    status: 'draft',
-    tags: ['risk', 'internal'],
-    updatedAt: '2026-07-06T19:30:00Z',
-  },
-  {
-    agents: [],
-    authMode: 'none',
-    description: 'Legacy refund lookup kept for migration reference. Not exposed to agents.',
-    environment: 'development',
-    id: 'tool-refund-lookup-legacy',
-    inputSchema: '{ refund_id: string }',
-    name: 'refund_lookup_legacy',
-    owner: 'Platform Ops',
-    status: 'disabled',
-    tags: ['legacy', 'refunds'],
-    updatedAt: '2026-06-29T09:00:00Z',
-  },
-]
-
-const ToolsResponseSchema = z.array(ToolSchema)
+const ToolsResponseSchema = z.array(ToolApiSchema)
+const InvocationConfigSchema = z.object({
+  agents: z.array(z.string()).optional(),
+  environment: z.enum(['production', 'staging', 'development']).optional(),
+})
 
 type ToolFilters = {
   query: string
@@ -65,36 +15,25 @@ type ToolFilters = {
 }
 
 async function createTool(values: ToolFormValues): Promise<Tool> {
-  await new Promise((resolve) => setTimeout(resolve, 160))
   const parsedValues = ToolFormSchema.parse(values)
-  const tool = ToolSchema.parse({
-    ...parsedValues,
-    id: `tool-${parsedValues.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-${Date.now()}`,
-    updatedAt: new Date().toISOString(),
-  })
-  mockTools = [tool, ...mockTools]
-  return tool
+  return fromToolApi(await apiRequest('/api/v1/tools', { body: toBackendPayload(parsedValues), method: 'POST', responseSchema: ToolApiSchema }))
 }
 
 async function updateTool(toolId: string, values: ToolFormValues): Promise<Tool> {
-  await new Promise((resolve) => setTimeout(resolve, 160))
-  const parsedValues = ToolFormSchema.parse(values)
-  const existingTool = mockTools.find((tool) => tool.id === toolId)
+  void toolId
+  void values
+  throw new Error('Tool updates are not available until PATCH /api/v1/tools/{id} is documented.')
+}
 
-  if (!existingTool) {
-    throw new Error('Tool not found')
-  }
-
-  const updatedTool = ToolSchema.parse({ ...existingTool, ...parsedValues, updatedAt: new Date().toISOString() })
-  mockTools = mockTools.map((tool) => (tool.id === toolId ? updatedTool : tool))
-  return updatedTool
+async function fetchTool(toolId: string): Promise<Tool> {
+  return fromToolApi(await apiRequest(`/api/v1/tools/${toolId}`, { responseSchema: ToolApiSchema }))
 }
 
 async function fetchTools(filters: ToolFilters): Promise<Tool[]> {
-  await new Promise((resolve) => setTimeout(resolve, 100))
+  const tools = (await apiRequest('/api/v1/tools', { responseSchema: ToolsResponseSchema })).map(fromToolApi)
 
   const normalizedQuery = filters.query.trim().toLowerCase()
-  const filteredTools = mockTools.filter((tool) => {
+  return tools.filter((tool) => {
     const matchesStatus = filters.status === 'all' || tool.status === filters.status
     const matchesQuery =
       normalizedQuery.length === 0 ||
@@ -104,14 +43,72 @@ async function fetchTools(filters: ToolFilters): Promise<Tool[]> {
 
     return matchesStatus && matchesQuery
   })
+}
 
-  return ToolsResponseSchema.parse(filteredTools)
+export function fromToolApi(tool: ToolApi): Tool {
+  const config = InvocationConfigSchema.parse(tool.latestVersion.invocationConfigJson)
+  return ToolSchema.parse({
+    agents: config.agents ?? [],
+    authMode: tool.latestVersion.authMode,
+    description: tool.description,
+    environment: config.environment ?? 'production',
+    id: tool.id,
+    inputSchema: formatJson(tool.latestVersion.inputSchemaJson),
+    name: tool.name,
+    owner: tool.owner,
+    status: tool.status,
+    tags: tool.tags,
+    updatedAt: tool.updatedAt,
+  })
+}
+
+function toBackendPayload(values: ToolFormValues) {
+  return {
+    description: values.description,
+    name: values.name,
+    owner: values.owner,
+    status: values.status,
+    tags: values.tags,
+    version: {
+      authMode: values.authMode,
+      inputSchemaJson: parseJsonInput(values.inputSchema),
+      invocationConfigJson: {
+        agents: values.agents,
+        environment: values.environment,
+      },
+      invocationType: 'http',
+      outputSchemaJson: { type: 'object' },
+      retryPolicyJson: {},
+      secretRef: '',
+      timeoutMs: 30_000,
+    },
+  }
+}
+
+function parseJsonInput(value: string): unknown {
+  try {
+    return JSON.parse(value) as unknown
+  } catch {
+    throw new Error('Input schema must be valid JSON.')
+  }
+}
+
+function formatJson(value: unknown): string {
+  return JSON.stringify(value, null, 2)
 }
 
 export function useTools(filters: ToolFilters) {
   return useQuery({
     queryFn: () => fetchTools(filters),
-    queryKey: ['tools', filters],
+    queryKey: ['tools', getWorkspaceId(), filters],
+  })
+}
+
+export function useTool(toolId: string | null) {
+  return useQuery({
+    enabled: Boolean(toolId),
+    queryFn: () => fetchTool(toolId ?? ''),
+    queryKey: ['tools', getWorkspaceId(), toolId],
   })
 }
 

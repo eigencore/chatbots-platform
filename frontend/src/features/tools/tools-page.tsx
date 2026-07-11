@@ -11,9 +11,10 @@ import { Select } from '../../components/ui/select'
 import { Skeleton } from '../../components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { Textarea } from '../../components/ui/textarea'
+import { isDatabaseUnavailableError } from '../../lib/api-client'
 import { PageHeader } from '../shared/page-header'
 import type { Tool, ToolAuthMode, ToolEnvironment, ToolFormValues, ToolStatus } from './tool.schema'
-import { useCreateTool, useTools, useUpdateTool } from './tools.api'
+import { useCreateTool, useTool, useTools, useUpdateTool } from './tools.api'
 
 type StatusFilter = ToolStatus | 'all'
 
@@ -22,9 +23,11 @@ const statusOptions: Array<{ label: string; value: StatusFilter }> = [
   { label: 'Enabled', value: 'enabled' },
   { label: 'Draft', value: 'draft' },
   { label: 'Disabled', value: 'disabled' },
+  { label: 'Archived', value: 'archived' },
 ]
 
 const statusClassName: Record<ToolStatus, string> = {
+  archived: 'border-[var(--muted)] text-[var(--muted)]',
   disabled: 'border-[var(--danger)] text-[var(--danger)]',
   draft: 'border-[var(--warning)] text-[var(--warning)]',
   enabled: 'border-[var(--success)] text-[var(--success)]',
@@ -37,7 +40,8 @@ export function ToolsPage() {
   const [editingTool, setEditingTool] = useState<Tool | null>(null)
   const [formOpen, setFormOpen] = useState(false)
   const toolsQuery = useTools({ query, status })
-  const selectedTool = toolsQuery.data?.find((tool) => tool.id === selectedToolId) ?? null
+  const selectedToolQuery = useTool(selectedToolId)
+  const selectedTool = selectedToolQuery.data ?? toolsQuery.data?.find((tool) => tool.id === selectedToolId) ?? null
   const summary = useMemo(() => buildSummary(toolsQuery.data ?? []), [toolsQuery.data])
 
   return (
@@ -93,7 +97,14 @@ export function ToolsPage() {
           {toolsQuery.isLoading ? <ToolsSkeleton /> : null}
           {toolsQuery.isError ? (
             <div className="p-4">
-              <EmptyState description="The tools request failed. API errors will be normalized here." title="Could not load tools" />
+              <EmptyState
+                description={
+                  isDatabaseUnavailableError(toolsQuery.error)
+                    ? 'The API is reachable, but storage is not configured. Set DATABASE_URL on the backend and retry.'
+                    : toolsQuery.error.message
+                }
+                title={isDatabaseUnavailableError(toolsQuery.error) ? 'Database unavailable' : 'Could not load tools'}
+              />
             </div>
           ) : null}
           {toolsQuery.data?.length === 0 ? (
@@ -224,7 +235,7 @@ function ToolDrawer({ onClose, onEdit, tool }: { onClose: () => void; onEdit: (t
           <TagSection items={tool.agents} title="Linked agents" />
           <TagSection items={tool.tags} title="Tags" />
           <div className="flex gap-2 border-t border-[var(--border)] pt-5">
-            <Button onClick={() => onEdit(tool)} variant="primary">Edit tool</Button>
+            <Button disabled onClick={() => onEdit(tool)} variant="primary">Edit tool</Button>
             <Button onClick={() => toast.success(`Contract test queued for ${tool.name}`)} variant="secondary">Test contract</Button>
           </div>
         </div>
@@ -250,7 +261,7 @@ const defaultToolFormState: ToolFormState = {
   authMode: 'service_account',
   description: '',
   environment: 'production',
-  inputSchema: '{ input: string }',
+  inputSchema: '{\n  "type": "object",\n  "properties": {\n    "input": { "type": "string" }\n  }\n}',
   name: '',
   owner: '',
   status: 'draft',
@@ -298,9 +309,9 @@ function ToolFormDrawer({ onClose, open, tool }: { onClose: () => void; open: bo
         <Field label="Description"><Textarea required onChange={(event) => setFormState({ ...formState, description: event.target.value })} value={formState.description} /></Field>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Owner"><Input required onChange={(event) => setFormState({ ...formState, owner: event.target.value })} value={formState.owner} /></Field>
-          <Field label="Status"><Select onChange={(event) => setFormState({ ...formState, status: event.target.value as ToolStatus })} value={formState.status}><option value="enabled">Enabled</option><option value="draft">Draft</option><option value="disabled">Disabled</option></Select></Field>
+          <Field label="Status"><Select onChange={(event) => setFormState({ ...formState, status: event.target.value as ToolStatus })} value={formState.status}><option value="enabled">Enabled</option><option value="draft">Draft</option><option value="disabled">Disabled</option><option value="archived">Archived</option></Select></Field>
           <Field label="Environment"><Select onChange={(event) => setFormState({ ...formState, environment: event.target.value as ToolEnvironment })} value={formState.environment}><option value="production">Production</option><option value="staging">Staging</option><option value="development">Development</option></Select></Field>
-          <Field label="Auth"><Select onChange={(event) => setFormState({ ...formState, authMode: event.target.value as ToolAuthMode })} value={formState.authMode}><option value="service_account">Service account</option><option value="api_key">API key</option><option value="oauth">OAuth</option><option value="none">None</option></Select></Field>
+          <Field label="Auth"><Select onChange={(event) => setFormState({ ...formState, authMode: event.target.value as ToolAuthMode })} value={formState.authMode}><option value="service_account">Service account</option><option value="api_key">API key</option><option value="oauth">OAuth</option><option value="secret_ref">Secret ref</option><option value="none">None</option></Select></Field>
         </div>
         <Field label="Input schema"><Textarea required onChange={(event) => setFormState({ ...formState, inputSchema: event.target.value })} value={formState.inputSchema} /></Field>
         <Field label="Agents"><Input onChange={(event) => setFormState({ ...formState, agents: event.target.value })} value={formState.agents} /></Field>

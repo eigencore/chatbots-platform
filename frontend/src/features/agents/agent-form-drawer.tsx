@@ -186,8 +186,10 @@ export function AgentFormDrawer({ agent, mode, onClose, open }: AgentFormDrawerP
                 onChange={(event) => setFormState({ ...formState, routingMode: event.target.value as AgentRoutingMode })}
                 value={formState.routingMode}
               >
+                <option value="direct">Direct</option>
                 <option value="tool_use">Tool-use</option>
-                <option value="structured">Structured</option>
+                <option value="planner">Planner</option>
+                <option value="router">Router</option>
               </Select>
             </Field>
           </div>

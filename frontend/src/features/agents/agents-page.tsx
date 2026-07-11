@@ -9,10 +9,11 @@ import { EmptyState } from '../../components/ui/empty-state'
 import { Input } from '../../components/ui/input'
 import { Skeleton } from '../../components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
+import { isDatabaseUnavailableError } from '../../lib/api-client'
 import { PageHeader } from '../shared/page-header'
 import { AgentFormDrawer } from './agent-form-drawer'
 import type { Agent } from './agent.schema'
-import { useAgents } from './agents.api'
+import { useAgent, useAgents } from './agents.api'
 
 export function AgentsPage() {
   const [query, setQuery] = useState('')
@@ -20,7 +21,8 @@ export function AgentsPage() {
   const [formMode, setFormMode] = useState<'create' | 'edit' | null>(null)
   const [editingAgent, setEditingAgent] = useState<Agent | null>(null)
   const agentsQuery = useAgents({ query })
-  const selectedAgent = agentsQuery.data?.find((agent) => agent.id === selectedAgentId) ?? null
+  const selectedAgentQuery = useAgent(selectedAgentId)
+  const selectedAgent = selectedAgentQuery.data ?? agentsQuery.data?.find((agent) => agent.id === selectedAgentId) ?? null
   const summary = useMemo(() => buildSummary(agentsQuery.data ?? []), [agentsQuery.data])
 
   return (
@@ -67,7 +69,14 @@ export function AgentsPage() {
           {agentsQuery.isLoading ? <AgentsSkeleton /> : null}
           {agentsQuery.isError ? (
             <div className="p-4">
-              <EmptyState description="The agents request failed. API errors will be normalized here." title="Could not load agents" />
+              <EmptyState
+                description={
+                  isDatabaseUnavailableError(agentsQuery.error)
+                    ? 'The API is reachable, but storage is not configured. Set DATABASE_URL on the backend and retry.'
+                    : agentsQuery.error.message
+                }
+                title={isDatabaseUnavailableError(agentsQuery.error) ? 'Database unavailable' : 'Could not load agents'}
+              />
             </div>
           ) : null}
           {agentsQuery.data?.length === 0 ? (
@@ -127,6 +136,7 @@ export function AgentsPage() {
                         <div className="flex justify-end gap-2">
                           <Button onClick={() => setSelectedAgentId(agent.id)} size="sm" variant="ghost">View</Button>
                           <Button
+                            disabled
                             onClick={() => {
                               setEditingAgent(agent)
                               setFormMode('edit')
@@ -224,7 +234,7 @@ function AgentDrawer({ agent, onClose, onEdit }: { agent: Agent | null; onClose:
           <TagSection items={agent.kbIds} title="Knowledge bases" />
           <TagSection items={agent.subagentIds} title="Subagents" />
           <div className="flex gap-2 border-t border-[var(--border)] pt-5">
-            <Button onClick={() => onEdit(agent)} variant="primary">Edit agent</Button>
+            <Button disabled onClick={() => onEdit(agent)} variant="primary">Edit agent</Button>
             <Button onClick={() => toast.info(`Architecture view queued for ${agent.name}`)} variant="secondary">View architecture</Button>
           </div>
         </div>

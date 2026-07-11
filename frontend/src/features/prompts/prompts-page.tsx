@@ -10,6 +10,7 @@ import { Input } from '../../components/ui/input'
 import { Select } from '../../components/ui/select'
 import { Skeleton } from '../../components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
+import { isDatabaseUnavailableError } from '../../lib/api-client'
 import { PageHeader } from '../shared/page-header'
 import { useCreateSkill } from '../skills/skills.api'
 import { FolderTree } from './folder-tree'
@@ -140,7 +141,14 @@ export function PromptsPage() {
           {promptsQuery.isLoading ? <PromptsSkeleton /> : null}
           {promptsQuery.isError ? (
             <div className="p-4">
-              <EmptyState description="The prompts request failed. API errors will be normalized here." title="Could not load prompts" />
+              <EmptyState
+                description={
+                  isDatabaseUnavailableError(promptsQuery.error)
+                    ? 'The API is reachable, but storage is not configured. Set DATABASE_URL on the backend and retry.'
+                    : promptsQuery.error.message
+                }
+                title={isDatabaseUnavailableError(promptsQuery.error) ? 'Database unavailable' : 'Could not load prompts'}
+              />
             </div>
           ) : null}
           {allPrompts.length === 0 && !promptsQuery.isLoading && !promptsQuery.isError ? (

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const AgentRoutingModeSchema = z.enum(['tool_use', 'structured'])
+export const AgentRoutingModeSchema = z.enum(['direct', 'tool_use', 'planner', 'router', 'structured'])
 
 export const AgentSchema = z.object({
   color: z.string(),
@@ -30,6 +30,35 @@ export const AgentSchema = z.object({
 
 export const AgentFormSchema = AgentSchema.omit({ id: true, updatedAt: true })
 
+export const AgentVersionApiSchema = z.object({
+  configJson: z.unknown(),
+  id: z.string(),
+  maxSteps: z.number().int(),
+  modelId: z.string(),
+  promptRef: z.string(),
+  promptVersion: z.number().int().nullable(),
+  responseMode: z.string(),
+  routingMode: AgentRoutingModeSchema,
+  temperature: z.number().nullable(),
+  version: z.number().int(),
+})
+
+export const AgentApiSchema = z.object({
+  color: z.string(),
+  createdAt: z.string(),
+  description: z.string(),
+  icon: z.string(),
+  id: z.string(),
+  latestVersion: AgentVersionApiSchema,
+  name: z.string(),
+  owner: z.string(),
+  slug: z.string(),
+  status: z.string(),
+  updatedAt: z.string(),
+  workspaceId: z.string(),
+})
+
 export type Agent = z.infer<typeof AgentSchema>
+export type AgentApi = z.infer<typeof AgentApiSchema>
 export type AgentFormValues = z.infer<typeof AgentFormSchema>
 export type AgentRoutingMode = z.infer<typeof AgentRoutingModeSchema>
