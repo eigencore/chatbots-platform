@@ -28,7 +28,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := db.NewPool(ctx, cfg.DatabaseURL, cfg.DBMaxConns)
+	pool, err := db.NewPool(ctx, cfg.DatabaseURL, cfg.DBMaxConns, cfg.DBStatementTimeout)
 	if err != nil {
 		logger.Error("failed to initialize database pool", "error", err)
 		os.Exit(1)
@@ -41,6 +41,9 @@ func main() {
 		Addr:              ":" + cfg.Port,
 		Handler:           httpapi.NewServer(cfg, pool, logger),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      cfg.WriteTimeout,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	go func() {

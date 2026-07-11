@@ -4,15 +4,19 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"time"
 )
 
 type Config struct {
-	AppEnv            string
-	DatabaseURL       string
-	DBMaxConns        int32
-	LogLevel          string
-	Port              string
-	PromptGitRepoPath string
+	AppEnv             string
+	DatabaseURL        string
+	DBMaxConns         int32
+	DBStatementTimeout time.Duration
+	LogLevel           string
+	Port               string
+	PromptGitRepoPath  string
+	RequestTimeout     time.Duration
+	WriteTimeout       time.Duration
 }
 
 func Load() (Config, error) {
@@ -29,6 +33,33 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.DBMaxConns = dbMaxConns
+
+	statementTimeoutMs, err := getEnvInt32("DB_STATEMENT_TIMEOUT_MS", 10_000)
+	if err != nil {
+		return Config{}, err
+	}
+	if statementTimeoutMs < 1 {
+		return Config{}, fmt.Errorf("DB_STATEMENT_TIMEOUT_MS must be greater than 0")
+	}
+	cfg.DBStatementTimeout = time.Duration(statementTimeoutMs) * time.Millisecond
+
+	requestTimeoutMs, err := getEnvInt32("HTTP_REQUEST_TIMEOUT_MS", 15_000)
+	if err != nil {
+		return Config{}, err
+	}
+	if requestTimeoutMs < 1 {
+		return Config{}, fmt.Errorf("HTTP_REQUEST_TIMEOUT_MS must be greater than 0")
+	}
+	cfg.RequestTimeout = time.Duration(requestTimeoutMs) * time.Millisecond
+
+	writeTimeoutMs, err := getEnvInt32("HTTP_WRITE_TIMEOUT_MS", 30_000)
+	if err != nil {
+		return Config{}, err
+	}
+	if writeTimeoutMs < 1 {
+		return Config{}, fmt.Errorf("HTTP_WRITE_TIMEOUT_MS must be greater than 0")
+	}
+	cfg.WriteTimeout = time.Duration(writeTimeoutMs) * time.Millisecond
 
 	if cfg.Port == "" {
 		return Config{}, fmt.Errorf("PORT must not be empty")

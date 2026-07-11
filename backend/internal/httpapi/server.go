@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/aleon/chatbots-platform/backend/internal/agents"
+	"github.com/aleon/chatbots-platform/backend/internal/apijson"
 	"github.com/aleon/chatbots-platform/backend/internal/config"
 	"github.com/aleon/chatbots-platform/backend/internal/health"
 	"github.com/aleon/chatbots-platform/backend/internal/llm"
@@ -15,8 +16,6 @@ import (
 )
 
 func NewServer(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.Handler {
-	_ = cfg
-
 	mux := http.NewServeMux()
 
 	healthHandler := health.NewHandler(pool)
@@ -56,8 +55,8 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.
 	mux.HandleFunc("GET /api/v1/prompts/{id}/audit", promptsHandler.ListAudit)
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, http.StatusNotFound, "not found")
+		apijson.Error(w, http.StatusNotFound, "not found")
 	})
 
-	return requestLogger(logger, cors(mux))
+	return requestLogger(logger, cors(requestTimeout(cfg.RequestTimeout, mux)))
 }
