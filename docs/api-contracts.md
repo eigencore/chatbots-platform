@@ -10,8 +10,9 @@ Verified against: `backend/internal/httpapi/server.go` (routes), `internal/*/mod
 ## Conventions
 
 - **Base URL:** `http://localhost:18080` in local dev (frontend: `VITE_API_BASE_URL`). All domain routes are under `/api/v1`.
-- **Workspace scoping:** header `X-Workspace-ID: <id>` (fallback: query `workspace_id`; default `"default"`). Send it on every domain request.
-- **Actor (prompts audit):** headers `X-Actor-ID` and `X-Actor-Email`. Defaults: `local-dev` / `local-dev@chatbots-platform.local`. (Temporary until auth lands.)
+- **Workspace scoping:** header `X-Workspace-ID: <id>` (fallback: query `workspace_id`; default `"default"`). Send it on every domain request. When `AUTH_MODE=required` the workspace must belong to an organization the authenticated user is a member of (`403` otherwise).
+- **Actor:** with `AUTH_MODE=disabled` (current default), headers `X-Actor-ID` / `X-Actor-Email` (defaults `local-dev` / `local-dev@chatbots-platform.local`). With `AUTH_MODE=required` the actor always comes from the session; the headers are ignored.
+- **Auth (when `AUTH_MODE=required`):** session cookie `cp_session` (HTTP-only, `SameSite=Lax`, `Secure` outside development) set by login/register, or `Authorization: Bearer <token>` for API clients. Unauthenticated requests to protected routes → `401`; insufficient role → `403`. See the Auth section for roles.
 - **Content type:** `application/json`. Request bodies are decoded with `DisallowUnknownFields` — **unknown fields cause a 400.** Do not send extra keys.
 - **Errors:** all non-2xx responses have the shape `{"error": "<message>"}`.
   - `400` — invalid JSON body / missing required field / unknown field.
@@ -23,6 +24,47 @@ Verified against: `backend/internal/httpapi/server.go` (routes), `internal/*/mod
 - List endpoints return **bare JSON arrays** (no envelope, no pagination yet).
 
 ---
+
+## Auth & organizations
+
+> Server-side sessions with opaque 256-bit tokens (only the SHA-256 is stored). Delivery: HTTP-only cookie `cp_session` **and** the raw token in the login/register response for `Authorization: Bearer` API clients. Sessions last 30 days; `lastSeenAt` refreshes at most once per minute. Passwords are hashed with argon2id. The identity layer is pluggable (`IdentityProvider`); only the local email+password provider exists today — external IdPs (OAuth/OIDC, Firebase, JumpCloud) will map their claims onto the same `auth_identities` rows without contract changes.
+>
+> `AUTH_MODE=disabled` (default until the frontend integrates): every route behaves as before (actor headers). The auth endpoints below still work, so the frontend can build against them before the flip. `AUTH_MODE=required`: every `/api/v1` route except `POST /auth/register`, `POST /auth/login` and `POST /auth/invitations/accept` requires a session.
+
+**Roles** (per organization): `viewer` (read-only) < `member` (CRUD on domain resources) < `admin` (settings, secrets, members, invitations, channels) < `owner` (org lifecycle, owner-role changes). Role checks apply to the org that owns the request's workspace.
+
+| Method & path | Request | Response |
+|---|---|---|
+| `POST /api/v1/auth/register` | `RegisterRequest` | `201` → `SessionResponse` \| `403` when signup is closed |
+| `POST /api/v1/auth/login` | `{email, password}` | `200` → `SessionResponse` \| `401` bad credentials \| `429` too many attempts (per email+IP backoff) |
+| `POST /api/v1/auth/logout` | — (session) | `200` → `{"status":"logged_out"}` (cookie cleared, session revoked) |
+| `GET /api/v1/auth/me` | — (session) | `200` → `Me` \| `401` |
+| `POST /api/v1/auth/invitations/accept` | `AcceptInvitationRequest` | `200` → `SessionResponse` \| `400` invalid/expired token |
+| `GET /api/v1/organizations` | — (session) | `200` → `Organization[]` (orgs the user belongs to) |
+| `POST /api/v1/organizations/{orgId}/workspaces` | `{name, timezone?}` (admin+) | `201` → `Workspace` |
+| `GET /api/v1/organizations/{orgId}/members` | — (member+) | `200` → `Member[]` |
+| `PATCH /api/v1/organizations/{orgId}/members/{userId}` | `{role}` (admin+; granting/revoking `owner` requires owner) | `200` → `Member` \| `404` |
+| `DELETE /api/v1/organizations/{orgId}/members/{userId}` | — (admin+; removing an owner requires owner; the last owner cannot be removed) | `200` → `{"status":"removed"}` \| `404` |
+| `GET /api/v1/organizations/{orgId}/invitations` | — (admin+) | `200` → `Invitation[]` (pending only; tokens are never returned here) |
+| `POST /api/v1/organizations/{orgId}/invitations` | `{email, role}` (admin+) | `201` → `Invitation` — **includes the raw `token` exactly once** |
+
+- **Register semantics:** the very first user bootstraps the platform — user + organization are created and the user becomes `owner`. After that, register returns `403` unless `AUTH_ALLOW_OPEN_SIGNUP=true`; invitations are the normal path.
+- Emails are case-insensitive (normalized to lower case). Passwords: minimum 10 characters.
+- Invitations expire after 7 days; accepting one either creates the user (name+password required if new) or attaches the org membership to the existing user with that email.
+
+```ts
+RegisterRequest  = { email: string, password: string, name: string, organizationName?: string }
+SessionResponse  = { token: string, expiresAt: string, user: User }   // token also set as cp_session cookie
+User             = { id: string, email: string, name: string, status: string, createdAt: string }
+Me               = { user: User, orgs: OrgMembership[] }
+OrgMembership    = { id: string, slug: string, name: string, role: string, workspaces: Workspace[] }
+Workspace        = { id: string, organizationId: string, name: string, timezone: string, createdAt: string }
+Organization     = { id: string, slug: string, name: string, status: string, role: string, createdAt: string }
+Member           = { userId: string, email: string, name: string, role: string, createdAt: string }
+Invitation       = { id: string, organizationId: string, email: string, role: string,
+                     expiresAt: string, createdAt: string, token?: string }  // token only on create
+AcceptInvitationRequest = { token: string, name?: string, password?: string }
+```
 
 ## Health
 
@@ -448,4 +490,4 @@ AuditEvent = {
 
 ## Not implemented (do not consume)
 
-ai-chat, organizations/workspaces management, KB vector search, channel webhook ingestion, auth. Each will be documented here before its endpoints exist.
+ai-chat, KB vector search, channel webhook ingestion, MCP test/discover. Each will be documented here before its endpoints exist.

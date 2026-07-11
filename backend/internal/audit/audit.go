@@ -74,8 +74,27 @@ func (r Recorder) RecordOrLog(ctx context.Context, event Event) {
 	}
 }
 
-// FromRequest fills the actor/network fields from the request headers
-// (X-Actor-ID / X-Actor-Email until auth lands).
+// Actor identifies who performed a mutation. The auth middleware stores it in
+// the request context; when absent (AUTH_MODE=disabled) the X-Actor-* headers
+// remain the interim source.
+type Actor struct {
+	ID    string
+	Email string
+}
+
+type actorContextKey struct{}
+
+func WithActor(ctx context.Context, actor Actor) context.Context {
+	return context.WithValue(ctx, actorContextKey{}, actor)
+}
+
+func ActorFromContext(ctx context.Context) (Actor, bool) {
+	actor, ok := ctx.Value(actorContextKey{}).(Actor)
+	return actor, ok
+}
+
+// FromRequest fills the actor/network fields — from the session (context)
+// when auth is on, else from the X-Actor-* headers.
 func FromRequest(r *http.Request, workspaceID string) Event {
 	actorID := r.Header.Get("X-Actor-ID")
 	if actorID == "" {
@@ -84,6 +103,9 @@ func FromRequest(r *http.Request, workspaceID string) Event {
 	actorEmail := r.Header.Get("X-Actor-Email")
 	if actorEmail == "" {
 		actorEmail = "local-dev@chatbots-platform.local"
+	}
+	if actor, ok := ActorFromContext(r.Context()); ok {
+		actorID, actorEmail = actor.ID, actor.Email
 	}
 	ip := r.Header.Get("X-Forwarded-For")
 	if ip == "" {

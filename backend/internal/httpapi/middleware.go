@@ -44,11 +44,25 @@ func requestTimeout(timeout time.Duration, next http.Handler) http.Handler {
 	})
 }
 
-func cors(next http.Handler) http.Handler {
+// cors allows any origin without credentials by default (the pre-auth
+// behavior). With CORS_ALLOWED_ORIGINS set, only listed origins are allowed
+// and credentials (the session cookie) are permitted — required once
+// AUTH_MODE=required and the frontend sends cookies.
+func cors(allowedOrigins []string, next http.Handler) http.Handler {
+	allowed := make(map[string]bool, len(allowedOrigins))
+	for _, origin := range allowedOrigins {
+		allowed[origin] = true
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
+		if len(allowed) == 0 {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+		} else if origin := r.Header.Get("Origin"); allowed[origin] {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+			w.Header().Add("Vary", "Origin")
+		}
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Workspace-ID, X-Actor-ID, X-Actor-Email")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Workspace-ID, X-Actor-ID, X-Actor-Email")
 
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)

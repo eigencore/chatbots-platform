@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -22,6 +23,10 @@ type Config struct {
 	QueueVisibilityTimeout time.Duration
 	WorkerConcurrency      int
 	WorkerPollInterval     time.Duration
+
+	AuthMode            string
+	AuthAllowOpenSignup bool
+	CORSAllowedOrigins  []string
 }
 
 func Load() (Config, error) {
@@ -99,6 +104,31 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("WORKER_POLL_INTERVAL_MS must be greater than 0")
 	}
 	cfg.WorkerPollInterval = time.Duration(pollMs) * time.Millisecond
+
+	cfg.AuthMode = getEnv("AUTH_MODE", "disabled")
+	switch cfg.AuthMode {
+	case "disabled", "required":
+	default:
+		return Config{}, fmt.Errorf("AUTH_MODE must be disabled or required")
+	}
+
+	switch openSignup := getEnv("AUTH_ALLOW_OPEN_SIGNUP", "false"); openSignup {
+	case "true":
+		cfg.AuthAllowOpenSignup = true
+	case "false":
+		cfg.AuthAllowOpenSignup = false
+	default:
+		return Config{}, fmt.Errorf("AUTH_ALLOW_OPEN_SIGNUP must be true or false")
+	}
+
+	if origins := os.Getenv("CORS_ALLOWED_ORIGINS"); origins != "" {
+		for _, origin := range strings.Split(origins, ",") {
+			origin = strings.TrimSpace(origin)
+			if origin != "" {
+				cfg.CORSAllowedOrigins = append(cfg.CORSAllowedOrigins, origin)
+			}
+		}
+	}
 
 	if cfg.Port == "" {
 		return Config{}, fmt.Errorf("PORT must not be empty")

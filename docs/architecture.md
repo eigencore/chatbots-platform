@@ -111,7 +111,7 @@ Deploys are selective per service from day one (trivial with two services), and 
 
 ## 10. Deferred / open
 
-- Auth & RBAC design (Firebase Identity Platform vs alternatives) — prerequisite for exposing anything publicly.
+- ~~Auth & RBAC design~~ **Decided (2026-07-11), implemented in `backend/internal/auth`.** Server-side sessions (opaque 256-bit tokens, SHA-256 stored, HTTP-only cookie + Bearer) and org-level roles (owner/admin/member/viewer) with a workspace-membership check on every request. Identity is behind an `IdentityProvider` interface: a provider authenticates credentials and returns `{provider, subject, email, name}`; the platform resolves that against `auth_identities (provider, subject)` and provisions users on first sight. Today only the local email+password provider (argon2id) exists; Firebase/OAuth/OIDC/JumpCloud plug in later as new providers mapping external claims onto the same rows — no schema or contract change. `AUTH_MODE=disabled|required` covers the migration window while the frontend integrates.
 - In-house LLM tracing/audit system design (see §7).
 - Migration runner choice (goose vs golang-migrate) — `backend/migrations/README.md`.
 - ~~Knowledge-base vector store~~ **Decided (2026-07-10): `pgvector`** — replaces v1's self-hosted Vespa VM (one less moving part; RAG data lives next to tenant data under the same RLS). Index and storage strategy is **pending design** in a dedicated RAG doc: HNSW tuning (`m`, `ef_construction`, `ef_search`) vs IVFFlat, `halfvec` quantization for memory/cost, filtered-search behavior with per-workspace predicates, partitioning as volume grows, and per-KB embedding/chunking configuration (v1 lesson #7).

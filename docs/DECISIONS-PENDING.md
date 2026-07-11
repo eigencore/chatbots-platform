@@ -27,4 +27,4 @@ architecture.md §10 left goose vs golang-migrate open; the Phase 1 instructions
 ## Closed
 
 - **pgvector index strategy** — decided 2026-07-11, see [rag-design.md](./rag-design.md): pgvector ≥ 0.8, `halfvec` + HNSW (cosine), FTS + RRF hybrid, iterative index scans for tenant filters, binary quantization as opt-in scale valve.
-- **Auth & RBAC** — decided 2026-07-11: local email+password provider (argon2id) behind an `IdentityProvider` abstraction ready for external IdPs (OAuth/OIDC, Firebase, JumpCloud); server-side sessions with HTTP-only cookies; org-level roles (owner/admin/member/viewer); `AUTH_MODE=disabled|required` for the migration window. Implementation in progress.
+- **Auth & RBAC** — decided 2026-07-11: local email+password provider (argon2id) behind an `IdentityProvider` abstraction ready for external IdPs (OAuth/OIDC, Firebase, JumpCloud); server-side sessions with HTTP-only cookies; org-level roles (owner/admin/member/viewer); `AUTH_MODE=disabled|required` for the migration window. Implemented in `backend/internal/auth` (migration `000013`); see architecture.md §10 and api-contracts.md § Auth.

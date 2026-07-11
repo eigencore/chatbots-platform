@@ -7,6 +7,7 @@ import (
 	"github.com/aleon/chatbots-platform/backend/internal/agents"
 	"github.com/aleon/chatbots-platform/backend/internal/apijson"
 	"github.com/aleon/chatbots-platform/backend/internal/audit"
+	"github.com/aleon/chatbots-platform/backend/internal/auth"
 	"github.com/aleon/chatbots-platform/backend/internal/channels"
 	"github.com/aleon/chatbots-platform/backend/internal/config"
 	"github.com/aleon/chatbots-platform/backend/internal/contacts"
@@ -112,9 +113,30 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.
 	auditHandler := audit.NewHandler(pool, workspaceID)
 	mux.HandleFunc("GET /api/v1/audit-events", auditHandler.List)
 
+	// Session cookies must be Secure everywhere except plain-HTTP local dev.
+	secureCookies := cfg.AppEnv != "development"
+	authHandler := auth.NewHandler(pool, cfg.AuthAllowOpenSignup, secureCookies)
+	mux.HandleFunc("POST /api/v1/auth/register", authHandler.Register)
+	mux.HandleFunc("POST /api/v1/auth/login", authHandler.Login)
+	mux.HandleFunc("POST /api/v1/auth/logout", authHandler.Logout)
+	mux.HandleFunc("GET /api/v1/auth/me", authHandler.Me)
+	mux.HandleFunc("POST /api/v1/auth/invitations/accept", authHandler.AcceptInvitation)
+	mux.HandleFunc("GET /api/v1/organizations", authHandler.ListOrganizations)
+	mux.HandleFunc("POST /api/v1/organizations/{orgId}/workspaces", authHandler.CreateWorkspace)
+	mux.HandleFunc("GET /api/v1/organizations/{orgId}/members", authHandler.ListMembers)
+	mux.HandleFunc("PATCH /api/v1/organizations/{orgId}/members/{userId}", authHandler.UpdateMember)
+	mux.HandleFunc("DELETE /api/v1/organizations/{orgId}/members/{userId}", authHandler.RemoveMember)
+	mux.HandleFunc("GET /api/v1/organizations/{orgId}/invitations", authHandler.ListInvitations)
+	mux.HandleFunc("POST /api/v1/organizations/{orgId}/invitations", authHandler.CreateInvitation)
+
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		apijson.Error(w, http.StatusNotFound, "not found")
 	})
 
-	return requestLogger(logger, cors(requestTimeout(cfg.RequestTimeout, mux)))
+	var protected http.Handler = mux
+	if pool != nil {
+		protected = auth.NewMiddleware(auth.NewRepository(pool), cfg.AuthMode).Wrap(mux)
+	}
+
+	return requestLogger(logger, cors(cfg.CORSAllowedOrigins, requestTimeout(cfg.RequestTimeout, protected)))
 }

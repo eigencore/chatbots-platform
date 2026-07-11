@@ -22,6 +22,9 @@ Minimal Go backend for `chatbots-platform`.
 | `HTTP_REQUEST_TIMEOUT_MS` | `15000` | No | Per-request context timeout (api). |
 | `HTTP_WRITE_TIMEOUT_MS` | `30000` | No | `http.Server` WriteTimeout (api). |
 | `PROMPT_GIT_REPO_PATH` | `./data/prompt-git` | No | Local Git mirror path for prompt audit history. |
+| `AUTH_MODE` | `disabled` | No | `disabled` (interim X-Actor-* headers) or `required` (sessions + RBAC on every `/api/v1` route). |
+| `AUTH_ALLOW_OPEN_SIGNUP` | `false` | No | Allow `POST /auth/register` after the first (bootstrap) user. Invitations are the normal path. |
+| `CORS_ALLOWED_ORIGINS` | empty | No | Comma-separated origins allowed with credentials. Empty = `*` without credentials (pre-auth behavior). |
 | `QUEUE_DRIVER` | `postgres` | No | `postgres` (local dev) or `cloudtasks` (prod, not implemented yet). |
 | `QUEUE_VISIBILITY_TIMEOUT_MS` | `600000` | No | Running tasks older than this are reclaimed (crashed worker). |
 | `WORKER_CONCURRENCY` | `4` | No | Max tasks processed concurrently by one worker instance. |
@@ -95,6 +98,7 @@ curl http://localhost:8080/api/v1/llm/models
 
 The full endpoint catalog with request/response shapes lives in `../docs/api-contracts.md` (the frontend's source of truth). Implemented domains:
 
+- auth: local email+password (argon2id) behind a pluggable `IdentityProvider`, server-side sessions (cookie + Bearer), organizations/members/invitations, org-role RBAC enforced when `AUTH_MODE=required`
 - health (`/healthz`, `/readyz`) and the static LLM catalog (`/api/v1/llm/*`)
 - agents, tools, prompts, skills, channels, mcp-servers, knowledge-bases (storage CRUD; vector search deferred), contacts — full CRUD under `/api/v1/*`
 - OCR: extractors, bindings, runs (executed asynchronously by the worker with provider fallback, token/latency/USD-cost metrics), taxonomy classes
@@ -105,7 +109,6 @@ Domain model notes live in `docs/domain-model.md`.
 
 Not implemented yet:
 
-- auth (actor headers are the interim)
 - channel webhook ingestion
 - agent execution runtime
 - knowledge-base vector search (pgvector index strategy pending — see `../docs/DECISIONS-PENDING.md`)
