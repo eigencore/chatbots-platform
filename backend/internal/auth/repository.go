@@ -460,9 +460,12 @@ func (r Repository) AcceptInvitation(ctx context.Context, invitationID, userID s
 	if err != nil {
 		return err
 	}
+	// DO NOTHING, not DO UPDATE: accepting an invitation must never mutate an
+	// existing member's role — a stale invite could otherwise demote the last
+	// owner, bypassing the last-owner guard on the direct member-update path.
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO organization_members (org_id, user_id, role) VALUES ($1, $2, $3)
-		ON CONFLICT (org_id, user_id) DO UPDATE SET role = EXCLUDED.role, updated_at = NOW()
+		ON CONFLICT (org_id, user_id) DO NOTHING
 	`, orgID, userID, role); err != nil {
 		return err
 	}
