@@ -20,6 +20,8 @@ architecture.md §10 left goose vs golang-migrate open; the Phase 1 instructions
 
 ## Open (need a real decision)
 
+- **Audit rollout to pre-phase-3 domains** — skills/channels/mcp-servers/knowledge-bases/contacts write to `audit_events`; agents/tools/ocr mutations don't yet (prompts keep their own dedicated audit tables). Wire them incrementally.
+
 - **pgvector index strategy** (HNSW vs IVFFlat, quantization, partitioning) — blocks KB search; storage CRUD can ship without it (architecture.md §10).
 - **In-house LLM trace/span storage design** — blocks agent runtime observability (architecture.md §7).
 - **Auth & RBAC** — blocks public exposure; actor headers remain the interim.
