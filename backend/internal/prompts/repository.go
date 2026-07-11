@@ -232,6 +232,9 @@ func (r *UpsertPromptRequest) applyDefaults() {
 	if r.Status == "" {
 		r.Status = "draft"
 	}
+	if r.Tags == nil {
+		r.Tags = []string{} // nil inserts SQL NULL, violating tags NOT NULL
+	}
 	if r.EditorMode == "" {
 		r.EditorMode = "markdown"
 	}
