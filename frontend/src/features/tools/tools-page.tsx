@@ -14,7 +14,7 @@ import { Textarea } from '../../components/ui/textarea'
 import { isDatabaseUnavailableError } from '../../lib/api-client'
 import { PageHeader } from '../shared/page-header'
 import type { Tool, ToolAuthMode, ToolEnvironment, ToolFormValues, ToolInvocationType, ToolStatus } from './tool.schema'
-import { useCreateTool, useTool, useTools, useUpdateTool } from './tools.api'
+import { useCreateTool, useDeleteTool, useTool, useTools, useUpdateTool } from './tools.api'
 
 type StatusFilter = ToolStatus | 'all'
 
@@ -40,6 +40,7 @@ export function ToolsPage() {
   const [editingTool, setEditingTool] = useState<Tool | null>(null)
   const [formOpen, setFormOpen] = useState(false)
   const toolsQuery = useTools({ query, status })
+  const deleteTool = useDeleteTool()
   const selectedToolQuery = useTool(selectedToolId)
   const selectedTool = selectedToolQuery.data ?? toolsQuery.data?.find((tool) => tool.id === selectedToolId) ?? null
   const summary = useMemo(() => buildSummary(toolsQuery.data ?? []), [toolsQuery.data])
@@ -171,6 +172,11 @@ export function ToolsPage() {
       <ToolDrawer
         onClose={() => setSelectedToolId(null)}
         onEdit={(tool) => { setSelectedToolId(null); setEditingTool(tool); setFormOpen(true) }}
+        onArchive={(tool) => {
+          void deleteTool.mutateAsync(tool.id).then(() => toast.success('Tool archived')).catch((error: unknown) => {
+            toast.error(error instanceof Error ? error.message : 'Could not archive tool')
+          })
+        }}
         tool={selectedTool}
       />
       <ToolFormDrawer onClose={() => { setEditingTool(null); setFormOpen(false) }} open={formOpen} tool={editingTool} />
@@ -211,7 +217,7 @@ function ToolsSkeleton() {
   )
 }
 
-function ToolDrawer({ onClose, onEdit, tool }: { onClose: () => void; onEdit: (tool: Tool) => void; tool: Tool | null }) {
+function ToolDrawer({ onArchive, onClose, onEdit, tool }: { onArchive: (tool: Tool) => void; onClose: () => void; onEdit: (tool: Tool) => void; tool: Tool | null }) {
   return (
     <Drawer onClose={onClose} open={tool !== null} title={tool?.name ?? 'Tool'}>
       {tool ? (
@@ -235,7 +241,8 @@ function ToolDrawer({ onClose, onEdit, tool }: { onClose: () => void; onEdit: (t
           <TagSection items={tool.agents} title="Linked agents" />
           <TagSection items={tool.tags} title="Tags" />
           <div className="flex gap-2 border-t border-[var(--border)] pt-5">
-            <Button disabled onClick={() => onEdit(tool)} variant="primary">Edit tool</Button>
+            <Button onClick={() => onEdit(tool)} variant="primary">Edit tool</Button>
+            <Button onClick={() => onArchive(tool)} variant="secondary">Archive</Button>
             <Button onClick={() => toast.success(`Contract test queued for ${tool.name}`)} variant="secondary">Test contract</Button>
           </div>
         </div>
@@ -267,7 +274,7 @@ const defaultToolFormState: ToolFormState = {
   description: '',
   environment: 'production',
   inputSchema: '{\n  "type": "object",\n  "properties": {\n    "input": { "type": "string" }\n  }\n}',
-  invocationConfig: { method: 'GET', url: '', headersTemplate: '{}', bodyTemplate: '', responseTransform: '$' },
+  invocationConfig: { method: 'GET', url: '', headers: '{}', query: '{}', body: '', transform: '' },
   invocationType: 'http',
   name: '',
   owner: '',
@@ -321,7 +328,7 @@ function ToolFormDrawer({ onClose, open, tool }: { onClose: () => void; open: bo
         <Field label="Description"><Textarea required onChange={(event) => setFormState({ ...formState, description: event.target.value })} value={formState.description} /></Field>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Owner"><Input required onChange={(event) => setFormState({ ...formState, owner: event.target.value })} value={formState.owner} /></Field>
-          <Field label="Type"><Select disabled={tool?.invocationType === 'internal'} onChange={(event) => setFormState({ ...formState, invocationType: event.target.value as ToolInvocationType })} value={formState.invocationType}><option value="http">Declarative HTTP</option><option value="mock">JS expression</option><option value="internal">Native catalog</option><option value="mcp">MCP server</option></Select></Field>
+          <Field label="Type"><Select disabled={tool?.invocationType === 'internal'} onChange={(event) => setFormState({ ...formState, invocationType: event.target.value as ToolInvocationType })} value={formState.invocationType}><option value="http">Declarative HTTP</option><option value="expression">JS expression</option><option value="internal">Native catalog</option><option value="mcp">MCP server</option></Select></Field>
           <Field label="Status"><Select onChange={(event) => setFormState({ ...formState, status: event.target.value as ToolStatus })} value={formState.status}><option value="enabled">Enabled</option><option value="draft">Draft</option><option value="disabled">Disabled</option><option value="archived">Archived</option></Select></Field>
           <Field label="Environment"><Select onChange={(event) => setFormState({ ...formState, environment: event.target.value as ToolEnvironment })} value={formState.environment}><option value="production">Production</option><option value="staging">Staging</option><option value="development">Development</option></Select></Field>
           <Field label="Auth"><Select onChange={(event) => setFormState({ ...formState, authMode: event.target.value as ToolAuthMode })} value={formState.authMode}><option value="service_account">Service account</option><option value="api_key">API key</option><option value="oauth">OAuth</option><option value="secret_ref">Secret ref</option><option value="none">None</option></Select></Field>
@@ -355,10 +362,10 @@ function ToolTypeFields({ formState, setFormState }: { formState: ToolFormState;
   }
 
   if (formState.invocationType === 'mcp') {
-    return <Field label="MCP server URL"><Input onChange={(event) => setConfig({ mcpServerUrl: event.target.value })} placeholder="https://mcp.example.com" value={stringConfig(config.mcpServerUrl)} /></Field>
+    return <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)] p-3 text-sm text-[var(--muted)]">MCP tools are registered in the catalog but execution/config details are not documented yet.</div>
   }
 
-  if (formState.invocationType === 'mock') {
+  if (formState.invocationType === 'expression') {
     return <Field label="JS expression"><Textarea onChange={(event) => setConfig({ expression: event.target.value })} placeholder="return { ok: true, value: args.input }" value={stringConfig(config.expression)} /></Field>
   }
 
@@ -368,9 +375,10 @@ function ToolTypeFields({ formState, setFormState }: { formState: ToolFormState;
         <Field label="Method"><Select onChange={(event) => setConfig({ method: event.target.value })} value={stringConfig(config.method) || 'GET'}><option value="GET">GET</option><option value="POST">POST</option><option value="PATCH">PATCH</option><option value="DELETE">DELETE</option></Select></Field>
         <Field label="URL template"><Input onChange={(event) => setConfig({ url: event.target.value })} placeholder="https://api.example.com/orders/{{args.order_id}}" value={stringConfig(config.url)} /></Field>
       </div>
-      <Field label="Headers template"><Textarea onChange={(event) => setConfig({ headersTemplate: event.target.value })} value={stringConfig(config.headersTemplate)} /></Field>
-      <Field label="Body template"><Textarea onChange={(event) => setConfig({ bodyTemplate: event.target.value })} value={stringConfig(config.bodyTemplate)} /></Field>
-      <Field label="Response transform"><Input onChange={(event) => setConfig({ responseTransform: event.target.value })} placeholder="$.data" value={stringConfig(config.responseTransform)} /></Field>
+      <Field label="Headers JSON"><Textarea onChange={(event) => setConfig({ headers: event.target.value })} value={stringConfig(config.headers)} /></Field>
+      <Field label="Query JSON"><Textarea onChange={(event) => setConfig({ query: event.target.value })} value={stringConfig(config.query)} /></Field>
+      <Field label="Body JSON"><Textarea onChange={(event) => setConfig({ body: event.target.value })} value={stringConfig(config.body)} /></Field>
+      <Field label="Response transform"><Input onChange={(event) => setConfig({ transform: event.target.value })} placeholder="response.data" value={stringConfig(config.transform)} /></Field>
     </div>
   )
 }

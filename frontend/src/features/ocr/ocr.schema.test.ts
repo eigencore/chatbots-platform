@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { OcrBindingApiSchema, OcrBuilderFieldSchema, OcrExtractorApiSchema, OcrRunApiSchema } from './ocr.schema'
+import { OcrBindingApiSchema, OcrBuilderFieldSchema, OcrExtractorApiSchema, OcrRunApiSchema, OcrTaxonomyClassSchema } from './ocr.schema'
 
 describe('OCR API schemas', () => {
   it('accepts the documented extractor response', () => {
@@ -45,26 +45,45 @@ describe('OCR API schemas', () => {
       minConfidence: 0.8,
       name: 'Support attachments',
       trigger: 'invoice',
+      triggerClassIds: ['invoice'],
       updatedAt: '2026-07-10T10:00:00Z',
       workspaceId: 'main',
     }).enabled).toBe(true)
 
     expect(OcrRunApiSchema.parse({
+      attempts: [{ latencyMs: 1200, modelId: 'anthropic/claude-sonnet-4-5' }],
       bindingId: null,
       completedAt: null,
       confidence: null,
+      costUsd: null,
       createdAt: '2026-07-10T10:00:00Z',
       errorMessage: null,
       extractorVersionId: 'version-1',
       id: 'run-1',
+      inputTokens: null,
       latencyMs: null,
+      modelId: null,
       outputJson: {},
+      outputTokens: null,
       provider: 'anthropic',
       sourceType: 'gcs',
       sourceUri: 'gs://bucket/file.pdf',
       status: 'queued',
       workspaceId: 'main',
     }).status).toBe('queued')
+  })
+
+  it('accepts documented taxonomy class responses', () => {
+    expect(OcrTaxonomyClassSchema.parse({
+      createdAt: '2026-07-10T10:00:00Z',
+      description: 'Vendor invoice',
+      id: 'class-1',
+      name: 'Invoice',
+      slug: 'invoice',
+      updatedAt: '2026-07-10T10:00:00Z',
+      visibility: 'platform',
+      workspaceId: null,
+    }).slug).toBe('invoice')
   })
 })
 

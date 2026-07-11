@@ -1,8 +1,13 @@
 import { z } from 'zod'
 
 export const OcrFieldTypeSchema = z.enum(['string', 'number', 'integer', 'boolean', 'date'])
-export const OcrRunStatusSchema = z.enum(['queued', 'running', 'succeeded', 'failed'])
+export const OcrRunStatusSchema = z.enum(['queued', 'running', 'succeeded', 'needs_review', 'failed', 'dead_lettered'])
 export const OcrProviderSchema = z.enum(['anthropic', 'openai', 'google'])
+export const OcrAttemptApiSchema = z.object({
+  error: z.string().optional(),
+  latencyMs: z.number(),
+  modelId: z.string(),
+})
 
 export const OcrExtractorVersionApiSchema = z.object({
   confidencePolicyJson: z.unknown(),
@@ -44,20 +49,26 @@ export const OcrBindingApiSchema = z.object({
   minConfidence: z.number(),
   name: z.string(),
   trigger: z.string(),
+  triggerClassIds: z.array(z.string()),
   updatedAt: z.string(),
   workspaceId: z.string(),
 })
 
 export const OcrRunApiSchema = z.object({
+  attempts: z.array(OcrAttemptApiSchema),
   bindingId: z.string().nullable(),
   completedAt: z.string().nullable(),
   confidence: z.number().nullable(),
+  costUsd: z.number().nullable(),
   createdAt: z.string(),
   errorMessage: z.string().nullable(),
   extractorVersionId: z.string(),
   id: z.string(),
+  inputTokens: z.number().int().nullable(),
   latencyMs: z.number().nullable(),
+  modelId: z.string().nullable(),
   outputJson: z.unknown(),
+  outputTokens: z.number().int().nullable(),
   provider: OcrProviderSchema,
   sourceType: z.string(),
   sourceUri: z.string(),
@@ -73,9 +84,14 @@ export const OcrBuilderFieldSchema = z.object({
 })
 
 export const OcrTaxonomyClassSchema = z.object({
+  createdAt: z.string(),
   description: z.string(),
   id: z.string(),
-  label: z.string(),
+  name: z.string(),
+  slug: z.string(),
+  updatedAt: z.string(),
+  visibility: z.string(),
+  workspaceId: z.string().nullable(),
 })
 
 export type OcrBindingApi = z.infer<typeof OcrBindingApiSchema>

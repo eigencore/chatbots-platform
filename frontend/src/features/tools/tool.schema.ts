@@ -3,7 +3,7 @@ import { z } from 'zod'
 export const ToolStatusSchema = z.enum(['enabled', 'draft', 'disabled', 'archived'])
 export const ToolAuthModeSchema = z.enum(['service_account', 'api_key', 'oauth', 'none', 'secret_ref'])
 export const ToolEnvironmentSchema = z.enum(['production', 'staging', 'development'])
-export const ToolInvocationTypeSchema = z.enum(['http', 'internal', 'mcp', 'cloud_task', 'pubsub', 'mock'])
+export const ToolInvocationTypeSchema = z.enum(['http', 'expression', 'internal', 'mcp', 'cloud_task', 'pubsub', 'mock'])
 
 export const ToolSchema = z.object({
   agents: z.array(z.string()),

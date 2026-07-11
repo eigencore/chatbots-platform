@@ -4,6 +4,7 @@ import { apiRequest, getWorkspaceId } from '../../lib/api-client'
 import { AgentApiSchema, AgentFormSchema, AgentSchema, type Agent, type AgentApi, type AgentFormValues } from './agent.schema'
 
 const AgentsResponseSchema = z.array(AgentApiSchema)
+const DeleteAgentResponseSchema = z.object({ status: z.literal('archived') })
 const ConfigSchema = z.object({
   enableKbPreretrieval: z.boolean().optional(),
   kbIds: z.array(z.string()).optional(),
@@ -46,9 +47,14 @@ async function fetchAgent(agentId: string): Promise<Agent> {
 }
 
 async function updateAgent(agentId: string, values: AgentFormValues): Promise<Agent> {
-  void agentId
-  void values
-  throw new Error('Agent updates are not available until PATCH /api/v1/agents/{id} is documented.')
+  const parsedValues = AgentFormSchema.parse(values)
+  return fromAgentApi(
+    await apiRequest(`/api/v1/agents/${agentId}`, { body: toBackendPayload(parsedValues), method: 'PATCH', responseSchema: AgentApiSchema }),
+  )
+}
+
+async function deleteAgent(agentId: string): Promise<void> {
+  await apiRequest(`/api/v1/agents/${agentId}`, { method: 'DELETE', responseSchema: DeleteAgentResponseSchema })
 }
 
 export function fromAgentApi(agent: AgentApi): Agent {
@@ -141,6 +147,17 @@ export function useUpdateAgent() {
 
   return useMutation({
     mutationFn: ({ agentId, values }: { agentId: string; values: AgentFormValues }) => updateAgent(agentId, values),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['agents'] })
+    },
+  })
+}
+
+export function useDeleteAgent() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: deleteAgent,
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['agents'] })
     },

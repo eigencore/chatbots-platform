@@ -5,6 +5,7 @@ import {
   OcrBindingApiSchema,
   OcrExtractorApiSchema,
   OcrRunApiSchema,
+  OcrTaxonomyClassSchema,
   type OcrBindingApi,
   type OcrExtractorApi,
   type OcrRunApi,
@@ -14,12 +15,7 @@ import {
 const OcrExtractorsResponseSchema = z.array(OcrExtractorApiSchema)
 const OcrBindingsResponseSchema = z.array(OcrBindingApiSchema)
 const OcrRunsResponseSchema = z.array(OcrRunApiSchema)
-
-const taxonomyClasses: OcrTaxonomyClass[] = [
-  { description: 'Receipts, vouchers, or payment confirmations uploaded by customers.', id: 'payment_receipt', label: 'Payment receipt' },
-  { description: 'Government IDs, passports, driver licenses, or identity verification documents.', id: 'id_document', label: 'ID document' },
-  { description: 'Vendor invoices, bills, or statements with totals and due dates.', id: 'invoice', label: 'Invoice' },
-]
+const OcrTaxonomyClassesResponseSchema = z.array(OcrTaxonomyClassSchema)
 
 async function fetchOcrExtractors(): Promise<OcrExtractorApi[]> {
   return apiRequest('/api/v1/ocr/extractors', { responseSchema: OcrExtractorsResponseSchema })
@@ -31,6 +27,10 @@ async function fetchOcrBindings(): Promise<OcrBindingApi[]> {
 
 async function fetchOcrRuns(): Promise<OcrRunApi[]> {
   return apiRequest('/api/v1/ocr/runs', { responseSchema: OcrRunsResponseSchema })
+}
+
+async function fetchOcrTaxonomyClasses(): Promise<OcrTaxonomyClass[]> {
+  return apiRequest('/api/v1/ocr/taxonomy-classes', { responseSchema: OcrTaxonomyClassesResponseSchema })
 }
 
 export function useOcrExtractors() {
@@ -46,5 +46,5 @@ export function useOcrRuns() {
 }
 
 export function useOcrTaxonomyClasses() {
-  return useQuery({ queryFn: async () => taxonomyClasses, queryKey: ['ocr-taxonomy-classes', getWorkspaceId()] })
+  return useQuery({ queryFn: fetchOcrTaxonomyClasses, queryKey: ['ocr-taxonomy-classes', getWorkspaceId()] })
 }

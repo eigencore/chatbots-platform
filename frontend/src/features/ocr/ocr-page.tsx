@@ -16,7 +16,9 @@ import type { OcrBuilderField, OcrFieldType, OcrRunApi, OcrRunStatus } from './o
 const fieldTypeOptions: OcrFieldType[] = ['string', 'number', 'integer', 'boolean', 'date']
 
 const runStatusClassName: Record<OcrRunStatus, string> = {
+  dead_lettered: 'border-[var(--danger)] text-[var(--danger)]',
   failed: 'border-[var(--danger)] text-[var(--danger)]',
+  needs_review: 'border-[var(--warning)] text-[var(--warning)]',
   queued: 'border-[var(--muted)] text-[var(--muted)]',
   running: 'border-[var(--warning)] text-[var(--warning)]',
   succeeded: 'border-[var(--success)] text-[var(--success)]',
@@ -40,7 +42,7 @@ export function OcrPage() {
     <div>
       <PageHeader
         actions={<Button disabled variant="primary"><Plus className="h-4 w-4" />Publish disabled</Button>}
-        description="Define extractor fields as JSON Schema, bind them to taxonomy classes, and monitor OCR runs. Creation stays local until the extractor request contract is documented."
+        description="Define extractor fields as JSON Schema, bind them to taxonomy classes, and monitor OCR runs with latency, model cost and review state."
         eyebrow="Data"
         title="OCR"
       />
@@ -81,7 +83,7 @@ export function OcrPage() {
         <Card>
           <CardHeader>
             <h2 className="text-base font-semibold">JSON Schema preview</h2>
-            <p className="text-sm text-[var(--muted)]">Preview only. POST shape is not documented yet.</p>
+            <p className="text-sm text-[var(--muted)]">Preview for the documented `outputSchemaJson` contract.</p>
           </CardHeader>
           <CardContent>
             <pre className="max-h-[28rem] overflow-auto rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)] p-4 font-mono text-xs leading-5 text-[var(--muted)]">
@@ -95,14 +97,14 @@ export function OcrPage() {
         <Card>
           <CardHeader>
             <h2 className="text-base font-semibold">Taxonomy trigger classes</h2>
-            <p className="text-sm text-[var(--muted)]">Local taxonomy mock pending a taxonomy API contract.</p>
+            <p className="text-sm text-[var(--muted)]">Real `GET /api/v1/ocr/taxonomy-classes`; selected IDs become binding trigger classes.</p>
           </CardHeader>
           <CardContent className="grid gap-3">
             {(taxonomyQuery.data ?? []).map((item) => {
               const selected = selectedClassIds.includes(item.id)
               return (
                 <button className={`rounded-[var(--radius)] border p-3 text-left ${selected ? 'border-[var(--accent)] bg-[var(--primary-soft)]' : 'border-[var(--border)] bg-[var(--background)]'}`} key={item.id} onClick={() => setSelectedClassIds(toggleItem(selectedClassIds, item.id))} type="button">
-                  <div className="flex items-center justify-between gap-3"><span className="font-medium">{item.label}</span><Badge>{item.id}</Badge></div>
+                  <div className="flex items-center justify-between gap-3"><span className="font-medium">{item.name}</span><Badge>{item.slug}</Badge></div>
                   <p className="mt-2 text-sm text-[var(--muted)]">{item.description}</p>
                 </button>
               )
@@ -113,7 +115,7 @@ export function OcrPage() {
         <Card>
           <CardHeader>
             <h2 className="text-base font-semibold">Runs</h2>
-            <p className="text-sm text-[var(--muted)]">Real `GET /api/v1/ocr/runs`; worker processing is not available yet.</p>
+            <p className="text-sm text-[var(--muted)]">Real `GET /api/v1/ocr/runs`; worker processing is asynchronous.</p>
           </CardHeader>
           <CardContent className="p-0">
             <QueryState isError={runsQuery.isError} isLoading={runsQuery.isLoading} error={runsQuery.error} label="OCR runs" />
@@ -146,6 +148,7 @@ export function OcrPage() {
               <div className="mb-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)] p-3" key={binding.id}>
                 <div className="flex items-center justify-between gap-3"><span className="font-medium">{binding.name}</span><Badge>{binding.trigger}</Badge></div>
                 <p className="mt-2 text-sm text-[var(--muted)]">{binding.consumerType}: {binding.consumerName}</p>
+                <div className="mt-2 flex flex-wrap gap-1.5">{binding.triggerClassIds.map((classId) => <Badge key={classId}>{classId}</Badge>)}</div>
               </div>
             ))}
           </div>
@@ -165,11 +168,11 @@ function RunsTable({ runs }: { runs: OcrRunApi[] }) {
   return (
     <div className="overflow-x-auto">
       <Table className="min-w-[720px]">
-        <TableHeader><TableRow><TableHead>Source</TableHead><TableHead>Status</TableHead><TableHead>Latency</TableHead><TableHead>Cost</TableHead><TableHead>Review</TableHead></TableRow></TableHeader>
+        <TableHeader><TableRow><TableHead>Source</TableHead><TableHead>Status</TableHead><TableHead>Model</TableHead><TableHead>Latency</TableHead><TableHead>Cost</TableHead><TableHead>Review</TableHead></TableRow></TableHeader>
         <TableBody>
           {runs.map((run) => {
-            const needsReview = run.confidence !== null && run.confidence < 0.8
-            return <TableRow key={run.id}><TableCell><div className="font-medium">{run.sourceType}</div><div className="text-xs text-[var(--muted)]">{run.sourceUri}</div></TableCell><TableCell><Badge className={runStatusClassName[run.status]}>{run.status}</Badge></TableCell><TableCell className="text-[var(--muted)]">{run.latencyMs === null ? '-' : `${run.latencyMs}ms`}</TableCell><TableCell className="text-[var(--muted)]">Pending usage ledger</TableCell><TableCell>{needsReview ? <Badge className="border-[var(--warning)] text-[var(--warning)]"><AlertTriangle className="h-3 w-3" />needs_review</Badge> : <span className="text-sm text-[var(--muted)]">-</span>}</TableCell></TableRow>
+            const needsReview = run.status === 'needs_review' || (run.confidence !== null && run.confidence < 0.8)
+            return <TableRow key={run.id}><TableCell><div className="font-medium">{run.sourceType}</div><div className="text-xs text-[var(--muted)]">{run.sourceUri}</div></TableCell><TableCell><Badge className={runStatusClassName[run.status]}>{run.status}</Badge></TableCell><TableCell className="text-[var(--muted)]">{run.modelId ?? run.provider}</TableCell><TableCell className="text-[var(--muted)]">{run.latencyMs === null ? '-' : `${run.latencyMs}ms`}</TableCell><TableCell className="text-[var(--muted)]">{run.costUsd === null ? '-' : `$${run.costUsd.toFixed(4)}`}</TableCell><TableCell>{needsReview ? <Badge className="border-[var(--warning)] text-[var(--warning)]"><AlertTriangle className="h-3 w-3" />needs_review</Badge> : <span className="text-sm text-[var(--muted)]">-</span>}</TableCell></TableRow>
           })}
         </TableBody>
       </Table>
@@ -193,7 +196,7 @@ function buildJsonSchema(fields: OcrBuilderField[]) {
 function buildRunSummary(runs: OcrRunApi[]) {
   const latencies = runs.map((run) => run.latencyMs).filter((latency): latency is number => latency !== null)
   const averageLatencyMs = latencies.length === 0 ? null : Math.round(latencies.reduce((sum, latency) => sum + latency, 0) / latencies.length)
-  const needsReview = runs.filter((run) => run.confidence !== null && run.confidence < 0.8).length
+  const needsReview = runs.filter((run) => run.status === 'needs_review' || (run.confidence !== null && run.confidence < 0.8)).length
   return { averageLatencyMs, needsReview }
 }
 

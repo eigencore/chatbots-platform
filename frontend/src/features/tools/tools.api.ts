@@ -4,15 +4,17 @@ import { apiRequest, getWorkspaceId } from '../../lib/api-client'
 import { ToolApiSchema, ToolFormSchema, ToolSchema, type Tool, type ToolApi, type ToolFormValues, type ToolStatus } from './tool.schema'
 
 const ToolsResponseSchema = z.array(ToolApiSchema)
+const DeleteToolResponseSchema = z.object({ status: z.literal('archived') })
 const InvocationConfigSchema = z.object({
   agents: z.array(z.string()).optional(),
-  bodyTemplate: z.string().optional(),
+  body: z.unknown().optional(),
   environment: z.enum(['production', 'staging', 'development']).optional(),
   expression: z.string().optional(),
-  headersTemplate: z.string().optional(),
+  headers: z.record(z.string(), z.string()).optional(),
   mcpServerUrl: z.string().optional(),
   method: z.string().optional(),
-  responseTransform: z.string().optional(),
+  query: z.record(z.string(), z.string()).optional(),
+  transform: z.string().optional(),
   url: z.string().optional(),
 }).catchall(z.unknown())
 
@@ -27,9 +29,14 @@ async function createTool(values: ToolFormValues): Promise<Tool> {
 }
 
 async function updateTool(toolId: string, values: ToolFormValues): Promise<Tool> {
-  void toolId
-  void values
-  throw new Error('Tool updates are not available until PATCH /api/v1/tools/{id} is documented.')
+  const parsedValues = ToolFormSchema.parse(values)
+  return fromToolApi(
+    await apiRequest(`/api/v1/tools/${toolId}`, { body: toBackendPayload(parsedValues), method: 'PATCH', responseSchema: ToolApiSchema }),
+  )
+}
+
+async function deleteTool(toolId: string): Promise<void> {
+  await apiRequest(`/api/v1/tools/${toolId}`, { method: 'DELETE', responseSchema: DeleteToolResponseSchema })
 }
 
 async function fetchTool(toolId: string): Promise<Tool> {
@@ -87,7 +94,7 @@ function toBackendPayload(values: ToolFormValues) {
       invocationConfigJson: {
         agents: values.agents,
         environment: values.environment,
-        ...values.invocationConfig,
+        ...normalizeInvocationConfig(values),
       },
       invocationType: values.invocationType,
       outputSchemaJson: parseJsonInput(values.outputSchema),
@@ -98,12 +105,47 @@ function toBackendPayload(values: ToolFormValues) {
   }
 }
 
+function normalizeInvocationConfig(values: ToolFormValues): Record<string, unknown> {
+  if (values.invocationType === 'expression') {
+    return { expression: stringConfig(values.invocationConfig.expression) }
+  }
+
+  if (values.invocationType === 'http') {
+    return {
+      body: parseJsonOptional(values.invocationConfig.body),
+      headers: parseJsonObjectOptional(values.invocationConfig.headers),
+      method: stringConfig(values.invocationConfig.method) || 'GET',
+      query: parseJsonObjectOptional(values.invocationConfig.query),
+      transform: stringConfig(values.invocationConfig.transform),
+      url: stringConfig(values.invocationConfig.url),
+    }
+  }
+
+  return {}
+}
+
 function parseJsonInput(value: string): unknown {
   try {
     return JSON.parse(value) as unknown
   } catch {
     throw new Error('Input schema must be valid JSON.')
   }
+}
+
+function parseJsonOptional(value: unknown): unknown {
+  const text = stringConfig(value).trim()
+  if (text.length === 0) return undefined
+  return parseJsonInput(text)
+}
+
+function parseJsonObjectOptional(value: unknown): Record<string, string> | undefined {
+  const parsed = parseJsonOptional(value)
+  if (parsed === undefined) return undefined
+  return z.record(z.string(), z.string()).parse(parsed)
+}
+
+function stringConfig(value: unknown): string {
+  return typeof value === 'string' ? value : ''
 }
 
 function formatJson(value: unknown): string {
@@ -141,6 +183,17 @@ export function useUpdateTool() {
 
   return useMutation({
     mutationFn: ({ toolId, values }: { toolId: string; values: ToolFormValues }) => updateTool(toolId, values),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['tools'] })
+    },
+  })
+}
+
+export function useDeleteTool() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: deleteTool,
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['tools'] })
     },
