@@ -34,6 +34,10 @@ llmruntime providers read `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GOOGLE_API_K
 
 rag-design.md §3 left the mixed-dims question open (it sketched `halfvec(3072)` + "constrain v0 to models ≤ 3072"). v0 standardizes the column at **`halfvec(1536)`** and asks providers for 1536-dim vectors through their `dimensions` / MRL parameter (`text-embedding-3-*`, `gemini-embedding` support it). KB configs with `embeddingDims > 1536` are rejected with 400. Rationale: half the index memory, and every supported model can emit 1536. Reverse: widen the column (new migration re-creating the HNSW index) or split tables by dims-family as the design doc anticipates.
 
+### 2026-07-11 — MCP transports: streamable HTTP + SSE only, no stdio
+
+MCP integration uses the official Go SDK (`modelcontextprotocol/go-sdk`). Supported transports: **streamable HTTP** (primary, 2025-03-26 spec) and **SSE** (legacy servers). `stdio` is excluded deliberately: it means spawning tenant-controlled processes inside a multi-tenant service — a sandboxing problem in the same class as platform-hosted custom code (tools-redesign.md §6). The API rejects `transport: "stdio"`; the answer for local servers is to front them with an HTTP transport on the tenant's side. Reverse: add a stdio transport behind an isolation runner if the platform ever operates first-party MCP servers.
+
 ## Open (need a real decision)
 
 - **Prompts audit unification** — every domain (agents, tools, ocr, skills, channels, mcp-servers, knowledge-bases, contacts) writes to `audit_events`; prompts keep their own dedicated `prompt_audit_events` + git mirror. Decide whether prompts should dual-write to the global feed.

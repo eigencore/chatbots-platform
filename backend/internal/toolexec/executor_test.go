@@ -18,7 +18,7 @@ func TestExecutorExpressionToolRecordsRun(t *testing.T) {
 
 	toolVersionID := seedTool(t, pool, ws, "expression", `{"expression":"args.a + args.b"}`)
 
-	executor := NewExecutor(NewHTTPExecutor(true), NewRegistry(), NewRunRecorder(pool), UnconfiguredResolver{})
+	executor := NewExecutor(NewHTTPExecutor(true), NewRegistry(), NewRunRecorder(pool), UnconfiguredResolver{}, nil)
 	result, err := executor.Execute(ctx, ExecuteRequest{
 		WorkspaceID: ws,
 		Version:     VersionSpec{ID: toolVersionID, InvocationType: "expression", InvocationConfigJSON: []byte(`{"expression":"args.a + args.b"}`), TimeoutMs: 500},
@@ -48,7 +48,7 @@ func TestExecutorRecordsFailedRun(t *testing.T) {
 
 	toolVersionID := seedTool(t, pool, ws, "expression", `{"expression":"missing.field"}`)
 
-	executor := NewExecutor(NewHTTPExecutor(true), NewRegistry(), NewRunRecorder(pool), UnconfiguredResolver{})
+	executor := NewExecutor(NewHTTPExecutor(true), NewRegistry(), NewRunRecorder(pool), UnconfiguredResolver{}, nil)
 	_, err := executor.Execute(ctx, ExecuteRequest{
 		WorkspaceID: ws,
 		Version:     VersionSpec{ID: toolVersionID, InvocationType: "expression", InvocationConfigJSON: []byte(`{"expression":"missing.field"}`), TimeoutMs: 500},
@@ -86,6 +86,87 @@ func TestExecutorOperationIDIsIdempotent(t *testing.T) {
 	}
 	if insertedAgain {
 		t.Fatal("second Record() inserted a duplicate operation")
+	}
+}
+
+type fakeMCPInvoker struct {
+	lastWorkspace, lastServer, lastTool string
+	lastArgs                            map[string]any
+	result                              any
+	err                                 error
+}
+
+func (f *fakeMCPInvoker) CallServerTool(_ context.Context, workspaceID, serverID, toolName string, args map[string]any) (any, error) {
+	f.lastWorkspace, f.lastServer, f.lastTool, f.lastArgs = workspaceID, serverID, toolName, args
+	return f.result, f.err
+}
+
+func TestExecutorMCPDispatch(t *testing.T) {
+	pool := testdb.Pool(t)
+	ws := testdb.NewWorkspace(t, pool)
+	ctx := context.Background()
+
+	toolVersionID := seedTool(t, pool, ws, "mcp", `{"serverId":"mcpsrv_1","remoteToolName":"adder"}`)
+
+	tests := []struct {
+		name    string
+		invoker MCPInvoker
+		config  string
+		wantErr string
+	}{
+		{
+			name:    "delegates to the invoker",
+			invoker: &fakeMCPInvoker{result: map[string]any{"sum": 5}},
+			config:  `{"serverId":"mcpsrv_1","remoteToolName":"adder"}`,
+		},
+		{
+			name:    "nil invoker fails loudly",
+			invoker: nil,
+			config:  `{"serverId":"mcpsrv_1","remoteToolName":"adder"}`,
+			wantErr: "mcp execution is not configured",
+		},
+		{
+			name:    "missing serverId is rejected",
+			invoker: &fakeMCPInvoker{},
+			config:  `{"remoteToolName":"adder"}`,
+			wantErr: "serverId and remoteToolName",
+		},
+		{
+			name:    "missing remoteToolName is rejected",
+			invoker: &fakeMCPInvoker{},
+			config:  `{"serverId":"mcpsrv_1"}`,
+			wantErr: "serverId and remoteToolName",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			executor := NewExecutor(NewHTTPExecutor(true), NewRegistry(), NewRunRecorder(pool), UnconfiguredResolver{}, tt.invoker)
+			result, err := executor.Execute(ctx, ExecuteRequest{
+				WorkspaceID: ws,
+				Version:     VersionSpec{ID: toolVersionID, InvocationType: "mcp", InvocationConfigJSON: []byte(tt.config), TimeoutMs: 500},
+				Args:        map[string]any{"a": float64(2), "b": float64(3)},
+			})
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("Execute() error = %v, want message containing %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Execute() error = %v", err)
+			}
+			fake := tt.invoker.(*fakeMCPInvoker)
+			if fake.lastWorkspace != ws || fake.lastServer != "mcpsrv_1" || fake.lastTool != "adder" {
+				t.Fatalf("invoker called with (%q, %q, %q)", fake.lastWorkspace, fake.lastServer, fake.lastTool)
+			}
+			if fake.lastArgs["a"] != float64(2) {
+				t.Fatalf("invoker args = %#v", fake.lastArgs)
+			}
+			encoded, _ := json.Marshal(result.Result)
+			if string(encoded) != `{"sum":5}` {
+				t.Fatalf("result = %s, want {\"sum\":5}", encoded)
+			}
+		})
 	}
 }
 

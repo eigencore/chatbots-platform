@@ -24,6 +24,20 @@ type ExpressionConfig struct {
 	Expression string `json:"expression"`
 }
 
+// MCPConfig is invocation_config_json for invocation_type "mcp": the catalog
+// tool proxies a named tool on a registered remote MCP server.
+type MCPConfig struct {
+	ServerID       string `json:"serverId"`
+	RemoteToolName string `json:"remoteToolName"`
+}
+
+// MCPInvoker executes a tool on a workspace's remote MCP server. The concrete
+// implementation lives in internal/mcpclient; the executor only needs this
+// slice to stay decoupled from transport and storage details.
+type MCPInvoker interface {
+	CallServerTool(ctx context.Context, workspaceID, serverID, toolName string, args map[string]any) (any, error)
+}
+
 type ExecuteRequest struct {
 	WorkspaceID    string
 	Version        VersionSpec
@@ -45,10 +59,13 @@ type Executor struct {
 	registry *Registry
 	runs     RunRecorder
 	secrets  SecretResolver
+	mcp      MCPInvoker
 }
 
-func NewExecutor(http *HTTPExecutor, registry *Registry, runs RunRecorder, secrets SecretResolver) Executor {
-	return Executor{http: http, registry: registry, runs: runs, secrets: secrets}
+// NewExecutor wires the executor. mcp may be nil when MCP execution is not
+// configured (e.g. no database pool); "mcp" tools then fail loudly.
+func NewExecutor(http *HTTPExecutor, registry *Registry, runs RunRecorder, secrets SecretResolver, mcp MCPInvoker) Executor {
+	return Executor{http: http, registry: registry, runs: runs, secrets: secrets, mcp: mcp}
 }
 
 // Execute dispatches by invocation type, then persists a scrubbed tool_runs
@@ -110,10 +127,32 @@ func (e Executor) dispatch(ctx context.Context, req ExecuteRequest) (any, []stri
 	case "internal":
 		return e.executeNative(ctx, req)
 	case "mcp":
-		return nil, nil, fmt.Errorf("mcp tools are not executable yet")
+		return e.executeMCP(ctx, req, timeout)
 	default:
 		return nil, nil, fmt.Errorf("unsupported invocation type %q", req.Version.InvocationType)
 	}
+}
+
+func (e Executor) executeMCP(ctx context.Context, req ExecuteRequest, timeout time.Duration) (any, []string, error) {
+	var cfg MCPConfig
+	if err := json.Unmarshal(req.Version.InvocationConfigJSON, &cfg); err != nil {
+		return nil, nil, fmt.Errorf("mcp tool: invalid invocation config: %w", err)
+	}
+	if cfg.ServerID == "" || cfg.RemoteToolName == "" {
+		return nil, nil, fmt.Errorf("mcp tool: config must set serverId and remoteToolName")
+	}
+	if e.mcp == nil {
+		return nil, nil, fmt.Errorf("mcp execution is not configured")
+	}
+
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	result, err := e.mcp.CallServerTool(ctx, req.WorkspaceID, cfg.ServerID, cfg.RemoteToolName, req.Args)
+	// The invoker never returns raw secret values, so nothing to scrub.
+	return result, nil, err
 }
 
 func (e Executor) executeNative(ctx context.Context, req ExecuteRequest) (any, []string, error) {

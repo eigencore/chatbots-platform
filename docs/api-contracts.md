@@ -368,33 +368,56 @@ UpsertChannelRequest = {
 
 ## MCP servers
 
+> Remote MCP servers via the official Go SDK. Transports: **streamable HTTP** (primary) and **SSE** (legacy). `stdio` is NOT supported — this is a multi-tenant server and spawning tenant processes is out of scope (see DECISIONS-PENDING). Auth headers are resolved from `secretRef` at call time; raw secrets are never stored.
+
 | Method & path | Request | Response |
 |---|---|---|
 | `GET /api/v1/mcp-servers` | — | `200` → `McpServer[]` |
-| `POST /api/v1/mcp-servers` | `UpsertMcpServerRequest` (`name`, `endpoint` required) | `201` → `McpServer` |
+| `POST /api/v1/mcp-servers` | `UpsertMcpServerRequest` (`name`, `endpoint` required) | `201` → `McpServer` \| `400` unsupported transport |
 | `GET /api/v1/mcp-servers/{id}` | — | `200` → `McpServer` \| `404` |
 | `PATCH /api/v1/mcp-servers/{id}` | `UpsertMcpServerRequest` (`name`, `endpoint` required) | `200` → `McpServer` \| `404` |
 | `DELETE /api/v1/mcp-servers/{id}` | — | `200` → `{"status":"offline"}` \| `404` (soft delete) |
+| `POST /api/v1/mcp-servers/{id}/test` | — | `200` → `McpTestResult` (also updates `status`/`lastCheckedAt`) \| `404` |
+| `POST /api/v1/mcp-servers/{id}/discover` | — | `200` → `McpDiscoverResult` \| `404` \| `502` connection failed |
 
 ```ts
 McpServer = {
   id: string, workspaceId: string, slug: string, name: string, description: string,
   endpoint: string,
-  transport: string,         // "http" | "sse" | "stdio"
+  transport: string,         // "http" (streamable HTTP) | "sse" (legacy)
+  headersJson: { [k: string]: string },  // static headers; values support {{secrets.NAME}}
+  timeoutMs: number,         // per-call timeout (default 10000)
   authMode: string,          // "none" | "api_key" | "oauth" | "service_account"
   secretRef: string | null,  // Secret Manager reference; raw secrets are never stored/returned
   status: string,            // "draft" | "healthy" | "degraded" | "offline"
   owner: string, tags: string[], agentIds: string[],
-  toolCount: number,         // 0 until tool discovery lands
+  toolCount: number,         // tools discovered from this server (invocation_type "mcp")
   lastHeartbeatAt: string | null,
+  lastCheckedAt: string | null,          // set by test/discover
   createdAt: string, updatedAt: string
 }
 UpsertMcpServerRequest = {
   slug?: string, name: string, description?: string, endpoint: string, transport?: string,
+  headersJson?: { [k: string]: string }, timeoutMs?: number,
   authMode?: string, secretRef?: string, status?: string, owner?: string,
   tags?: string[], agentIds?: string[]
 }
+McpTestResult = {
+  ok: boolean, status: string,           // "healthy" | "offline"
+  latencyMs: number,
+  serverInfo: { name: string, version: string } | null,
+  error: string | null
+}
+McpDiscoverResult = {
+  discovered: number,        // tools/list size
+  created: number, updated: number,
+  disabled: number,          // catalog tools whose remote tool disappeared
+  tools: { toolId: string, slug: string, remoteToolName: string, status: string }[]
+}
 ```
+
+- **Discover** upserts one catalog tool per remote tool (`invocationType: "mcp"`, `invocationConfigJson: {serverId, remoteToolName}`, slug `mcp-<server-slug>-<tool>`); the remote `inputSchema` becomes `inputSchemaJson`. Re-discovering updates changed schemas (new version) and sets `status: "disabled"` on tools whose remote counterpart disappeared.
+- MCP tools execute through the same `tool_runs`-audited executor as every other type, honoring the tool version's `timeoutMs`.
 
 ## Knowledge bases (RAG)
 

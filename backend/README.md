@@ -103,7 +103,8 @@ The full endpoint catalog with request/response shapes lives in `../docs/api-con
 
 - auth: local email+password (argon2id) behind a pluggable `IdentityProvider`, server-side sessions (cookie + Bearer), organizations/members/invitations, org-role RBAC enforced when `AUTH_MODE=required`
 - health (`/healthz`, `/readyz`) and the static LLM catalog (`/api/v1/llm/*`)
-- agents, tools, prompts, skills, channels, mcp-servers, contacts — full CRUD under `/api/v1/*`
+- agents, tools, prompts, skills, channels, contacts — full CRUD under `/api/v1/*`
+- MCP servers (official `modelcontextprotocol/go-sdk`): CRUD + `POST /{id}/test` (connect/initialize health check) + `POST /{id}/discover` (tools/list → catalog tools with `invocationType: "mcp"`, re-discover updates/disables); streamable HTTP + SSE transports (stdio deliberately unsupported); MCP tools execute through `toolexec` into `tool_runs` like every other type
 - knowledge bases (RAG per `../docs/rag-design.md`): per-KB embedding/chunking config, async document ingestion in the worker (`kb.ingest_document`: parse → chunk → embed ≤100/batch → atomic replace; re-embed sweep on model change), and `POST /api/v1/knowledge-bases/{id}/search` — hybrid pgvector HNSW + FTS with RRF fusion
 - AI chat: conversations + SSE streaming (`POST /api/v1/conversations/{id}/messages`) running the agent loop — model from the agent version, prompt by `promptRef`, tools from `agent_capabilities` executed through `toolexec` — against Anthropic/OpenAI/Google with per-call `llm_calls` tracing (tokens, latency, USD cost from `model_prices`)
 - OCR: extractors, bindings, runs (executed asynchronously by the worker with provider fallback, token/latency/USD-cost metrics), taxonomy classes
@@ -115,4 +116,3 @@ Domain model notes live in `docs/domain-model.md`.
 Not implemented yet:
 
 - channel webhook ingestion
-- MCP tool discovery/execution (registration CRUD exists)

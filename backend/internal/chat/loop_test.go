@@ -109,7 +109,7 @@ func newLoopFixture(t *testing.T, pool *pgxpool.Pool, workspaceID string, provid
 
 	executor := toolexec.NewExecutor(
 		toolexec.NewHTTPExecutor(false), toolexec.NewRegistry(),
-		toolexec.NewRunRecorder(pool), toolexec.UnconfiguredResolver{},
+		toolexec.NewRunRecorder(pool), toolexec.UnconfiguredResolver{}, nil,
 	)
 	loop := NewLoop(repo, agentsRepo, llmruntime.ProviderSet{"fake": provider},
 		executor, llmtrace.NewRecorder(pool), slog.New(slog.NewTextHandler(io.Discard, nil)))

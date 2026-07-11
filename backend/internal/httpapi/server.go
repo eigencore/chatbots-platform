@@ -17,6 +17,7 @@ import (
 	"github.com/aleon/chatbots-platform/backend/internal/llm"
 	"github.com/aleon/chatbots-platform/backend/internal/llmruntime"
 	"github.com/aleon/chatbots-platform/backend/internal/llmtrace"
+	"github.com/aleon/chatbots-platform/backend/internal/mcpclient"
 	"github.com/aleon/chatbots-platform/backend/internal/mcpservers"
 	"github.com/aleon/chatbots-platform/backend/internal/nativetools"
 	"github.com/aleon/chatbots-platform/backend/internal/ocr"
@@ -91,12 +92,15 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.
 	mux.HandleFunc("PATCH /api/v1/channels/{id}", channelsHandler.Update)
 	mux.HandleFunc("DELETE /api/v1/channels/{id}", channelsHandler.Delete)
 
-	mcpHandler := mcpservers.NewHandler(pool, workspaceID)
+	mcpClient := mcpclient.New(toolexec.UnconfiguredResolver{})
+	mcpHandler := mcpservers.NewHandler(pool, workspaceID, mcpClient)
 	mux.HandleFunc("GET /api/v1/mcp-servers", mcpHandler.List)
 	mux.HandleFunc("POST /api/v1/mcp-servers", mcpHandler.Create)
 	mux.HandleFunc("GET /api/v1/mcp-servers/{id}", mcpHandler.Get)
 	mux.HandleFunc("PATCH /api/v1/mcp-servers/{id}", mcpHandler.Update)
 	mux.HandleFunc("DELETE /api/v1/mcp-servers/{id}", mcpHandler.Delete)
+	mux.HandleFunc("POST /api/v1/mcp-servers/{id}/test", mcpHandler.Test)
+	mux.HandleFunc("POST /api/v1/mcp-servers/{id}/discover", mcpHandler.Discover)
 
 	embedders := llmruntime.EmbedderSet{
 		"openai": llmruntime.NewOpenAIEmbedder(),
@@ -137,6 +141,7 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.
 			nativetools.DefaultRegistry(),
 			toolexec.NewRunRecorder(pool),
 			toolexec.UnconfiguredResolver{},
+			mcpclient.NewInvoker(pool, mcpClient),
 		)
 		loop := chat.NewLoop(chat.NewRepository(pool), agents.NewRepository(pool), providers,
 			executor, llmtrace.NewRecorder(pool), logger)
