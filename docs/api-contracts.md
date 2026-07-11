@@ -255,6 +255,197 @@ TaxonomyClass = {
 
 ---
 
+## Skills
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /api/v1/skills` | — | `200` → `Skill[]` |
+| `POST /api/v1/skills` | `UpsertSkillRequest` (`name` required) | `201` → `Skill` |
+| `GET /api/v1/skills/{id}` | — | `200` → `Skill` \| `404` |
+| `PATCH /api/v1/skills/{id}` | `UpsertSkillRequest` (`name` required) | `200` → `Skill` \| `404` |
+| `DELETE /api/v1/skills/{id}` | — | `200` → `{"status":"archived"}` \| `404` (soft delete) |
+
+```ts
+Skill = {
+  id: string, workspaceId: string, slug: string, name: string, description: string,
+  category: string,
+  status: string,            // "draft" | "active" | "archived"
+  owner: string, tags: string[],
+  instructions: string, expectedContext: string, outputBehavior: string,
+  promptBindings: PromptBinding[],
+  relatedToolIds: string[],  // tool ids (loose references)
+  agentIds: string[],        // agent ids (loose references)
+  createdAt: string, updatedAt: string
+}
+PromptBinding = {
+  promptId: string,
+  promptName: string,        // resolved server-side from prompts
+  promptVersion: string,     // resolved server-side, e.g. "v3"
+  role: string               // "primary" | "fallback" | "eval" | "router"
+}
+UpsertSkillRequest = {
+  slug?: string, name: string, description?: string, category?: string, status?: string,
+  owner?: string, tags?: string[], instructions?: string, expectedContext?: string,
+  outputBehavior?: string, relatedToolIds?: string[], agentIds?: string[],
+  promptBindings?: { promptId: string, role?: string }[]   // names/versions are resolved, not sent
+}
+```
+
+- PATCH replaces the whole skill (send the full desired state); `slug` is immutable.
+- `promptBindings[].promptId` must reference an existing prompt in the workspace (FK-validated → `400` on unknown id).
+
+## Channels
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /api/v1/channels` | — | `200` → `Channel[]` |
+| `POST /api/v1/channels` | `UpsertChannelRequest` (`name` required) | `201` → `Channel` |
+| `GET /api/v1/channels/{id}` | — | `200` → `Channel` \| `404` |
+| `PATCH /api/v1/channels/{id}` | `UpsertChannelRequest` (`name` required) | `200` → `Channel` \| `404` |
+| `DELETE /api/v1/channels/{id}` | — | `200` → `{"status":"disabled"}` \| `404` (soft delete) |
+
+```ts
+Channel = {
+  id: string, workspaceId: string, slug: string, name: string, description: string,
+  provider: string,          // "intercom" | "whatsapp" | "webchat" | "slack" | "api"
+  status: string,            // "draft" | "connected" | "degraded" | "disabled"
+  agentId: string,           // agent id (loose reference; "" when unset)
+  inbox: string, owner: string, tags: string[],
+  webhookUrl: string,        // server-derived: /api/v1/channels/{id}/webhook (ingestion lands later)
+  configJson: unknown, secretRef: string | null,
+  eventCount24h: number,     // 0 until channel events exist
+  lastEventAt: string | null,
+  createdAt: string, updatedAt: string
+}
+UpsertChannelRequest = {
+  slug?: string, name: string, description?: string, provider?: string, status?: string,
+  agentId?: string, inbox?: string, owner?: string, tags?: string[],
+  configJson?: unknown, secretRef?: string
+}
+```
+
+## MCP servers
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /api/v1/mcp-servers` | — | `200` → `McpServer[]` |
+| `POST /api/v1/mcp-servers` | `UpsertMcpServerRequest` (`name`, `endpoint` required) | `201` → `McpServer` |
+| `GET /api/v1/mcp-servers/{id}` | — | `200` → `McpServer` \| `404` |
+| `PATCH /api/v1/mcp-servers/{id}` | `UpsertMcpServerRequest` (`name`, `endpoint` required) | `200` → `McpServer` \| `404` |
+| `DELETE /api/v1/mcp-servers/{id}` | — | `200` → `{"status":"offline"}` \| `404` (soft delete) |
+
+```ts
+McpServer = {
+  id: string, workspaceId: string, slug: string, name: string, description: string,
+  endpoint: string,
+  transport: string,         // "http" | "sse" | "stdio"
+  authMode: string,          // "none" | "api_key" | "oauth" | "service_account"
+  secretRef: string | null,  // Secret Manager reference; raw secrets are never stored/returned
+  status: string,            // "draft" | "healthy" | "degraded" | "offline"
+  owner: string, tags: string[], agentIds: string[],
+  toolCount: number,         // 0 until tool discovery lands
+  lastHeartbeatAt: string | null,
+  createdAt: string, updatedAt: string
+}
+UpsertMcpServerRequest = {
+  slug?: string, name: string, description?: string, endpoint: string, transport?: string,
+  authMode?: string, secretRef?: string, status?: string, owner?: string,
+  tags?: string[], agentIds?: string[]
+}
+```
+
+## Knowledge bases
+
+> Storage CRUD only. Vector search is **deferred** until the pgvector index strategy is decided (see [DECISIONS-PENDING.md](./DECISIONS-PENDING.md)); document content is stored ready for chunking/embedding.
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /api/v1/knowledge-bases` | — | `200` → `KnowledgeBase[]` |
+| `POST /api/v1/knowledge-bases` | `UpsertKnowledgeBaseRequest` (`name` required) | `201` → `KnowledgeBase` |
+| `GET /api/v1/knowledge-bases/{id}` | — | `200` → `KnowledgeBase` \| `404` |
+| `PATCH /api/v1/knowledge-bases/{id}` | `UpsertKnowledgeBaseRequest` (`name` required) | `200` → `KnowledgeBase` \| `404` |
+| `DELETE /api/v1/knowledge-bases/{id}` | — | `200` → `{"status":"archived"}` \| `404` (soft delete) |
+| `GET /api/v1/knowledge-bases/{id}/documents` | — | `200` → `KBDocument[]` \| `404` |
+| `POST /api/v1/knowledge-bases/{id}/documents` | `CreateKBDocumentRequest` (`title` required) | `201` → `KBDocument` \| `404` |
+| `DELETE /api/v1/knowledge-bases/{id}/documents/{docId}` | — | `200` → `{"status":"deleted"}` \| `404` (hard delete) |
+
+```ts
+KnowledgeBase = {
+  id: string, workspaceId: string, slug: string, name: string, description: string,
+  source: string,            // "documents" | "website" | "database" | "manual"
+  status: string,            // "draft" | "ready" | "indexing" | "failed" | "archived"
+  embeddingModel: string,    // per-KB configuration (v1 lesson #7)
+  vectorStore: string,       // always "pgvector"
+  owner: string, tags: string[], agentIds: string[],
+  documentCount: number,     // derived from kb_documents
+  chunkCount: number,        // 0 until indexing lands
+  lastIndexedAt: string | null,
+  createdAt: string, updatedAt: string
+}
+UpsertKnowledgeBaseRequest = {
+  slug?: string, name: string, description?: string, source?: string, status?: string,
+  embeddingModel?: string, owner?: string, tags?: string[], agentIds?: string[]
+}
+KBDocument = {
+  id: string, knowledgeBaseId: string, title: string, sourceUri: string,
+  mimeType: string, content: string,
+  status: string,            // "pending" | "indexed" | "failed"
+  createdAt: string, updatedAt: string
+}
+CreateKBDocumentRequest = { title: string, sourceUri?: string, mimeType?: string, content?: string }
+```
+
+## Contacts
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /api/v1/contacts` | — | `200` → `Contact[]` |
+| `POST /api/v1/contacts` | `UpsertContactRequest` (`name` required) | `201` → `Contact` |
+| `GET /api/v1/contacts/{id}` | — | `200` → `Contact` \| `404` |
+| `PATCH /api/v1/contacts/{id}` | `UpsertContactRequest` (`name` required) | `200` → `Contact` \| `404` |
+| `DELETE /api/v1/contacts/{id}` | — | `200` → `{"status":"archived"}` \| `404` (soft delete) |
+
+```ts
+Contact = {
+  id: string, workspaceId: string, externalId: string, name: string,
+  email: string, phone: string,
+  primaryChannel: string,    // "intercom" | "whatsapp" | "webchat" | "slack" | "api"
+  status: string,            // "active" | "blocked" | "archived"
+  consent: string,           // "granted" | "revoked" | "unknown"
+  owner: string, tags: string[], segments: string[],
+  conversationCount: number, // 0 until conversations exist
+  lastSeenAt: string | null,
+  createdAt: string, updatedAt: string
+}
+UpsertContactRequest = {
+  externalId?: string, name: string, email?: string, phone?: string,
+  primaryChannel?: string, status?: string, consent?: string, owner?: string,
+  tags?: string[], segments?: string[]
+}
+```
+
+## Audit events (global)
+
+Read-only feed; rows are written server-side by domain mutations (rollout is incremental — Phase 3 domains write on create/update/delete; older domains are being wired progressively).
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /api/v1/audit-events` | optional query: `resource_type`, `action`, `limit` (default 100, max 500) | `200` → `AuditEvent[]` |
+
+```ts
+AuditEvent = {
+  id: string, workspaceId: string,
+  actorId: string, actorEmail: string,     // from X-Actor-ID / X-Actor-Email until auth lands
+  action: string,            // "created" | "updated" | "deleted" | "executed" | "failed" | "authenticated"
+  resourceType: string,      // "agent" | "skill" | "prompt" | "tool" | "ocr" | "knowledge_base" | "channel" | "mcp_server" | "contact" | "auth"
+  resourceId: string, resourceName: string,
+  severity: string,          // "info" | "warning" | "critical"
+  requestId: string, ipAddress: string,
+  payloadJson: unknown,
+  createdAt: string
+}
+```
+
 ## Not implemented (do not consume)
 
-skills, channels, mcp-servers, knowledge-bases, contacts, ai-chat, global audit-logs, organizations/workspaces management, auth. These arrive in backend Phases 1–3; each will be documented here before its endpoints exist.
+ai-chat, organizations/workspaces management, KB vector search, channel webhook ingestion, auth. Each will be documented here before its endpoints exist.
