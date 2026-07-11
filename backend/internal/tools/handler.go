@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/aleon/chatbots-platform/backend/internal/apijson"
+	"github.com/aleon/chatbots-platform/backend/internal/audit"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -56,7 +57,17 @@ func (h Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.audit(r, "created", tool.ID, tool.Name)
 	apijson.Write(w, http.StatusCreated, tool)
+}
+
+func (h Handler) audit(r *http.Request, action, resourceID, resourceName string) {
+	event := audit.FromRequest(r, h.workspaceID(r))
+	event.Action = action
+	event.ResourceType = "tool"
+	event.ResourceID = resourceID
+	event.ResourceName = resourceName
+	audit.NewRecorder(h.pool).RecordOrLog(r.Context(), event)
 }
 
 func (h Handler) Update(w http.ResponseWriter, r *http.Request) {
@@ -86,6 +97,7 @@ func (h Handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.audit(r, "updated", tool.ID, tool.Name)
 	apijson.Write(w, http.StatusOK, tool)
 }
 
@@ -95,7 +107,7 @@ func (h Handler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := NewRepository(h.pool).Delete(r.Context(), h.workspaceID(r), r.PathValue("id"))
+	name, err := NewRepository(h.pool).Delete(r.Context(), h.workspaceID(r), r.PathValue("id"))
 	if err != nil {
 		if IsNotFound(err) {
 			apijson.Error(w, http.StatusNotFound, "tool not found")
@@ -106,6 +118,7 @@ func (h Handler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.audit(r, "deleted", r.PathValue("id"), name)
 	apijson.Write(w, http.StatusOK, map[string]string{"status": "archived"})
 }
 

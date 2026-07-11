@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/aleon/chatbots-platform/backend/internal/apijson"
+	"github.com/aleon/chatbots-platform/backend/internal/audit"
 	"github.com/aleon/chatbots-platform/backend/internal/ocrexec"
 	"github.com/aleon/chatbots-platform/backend/internal/queue"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -59,7 +60,17 @@ func (h Handler) CreateExtractor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.audit(r, "created", extractor.ID, extractor.Name)
 	apijson.Write(w, http.StatusCreated, extractor)
+}
+
+func (h Handler) audit(r *http.Request, action, resourceID, resourceName string) {
+	event := audit.FromRequest(r, h.workspaceID(r))
+	event.Action = action
+	event.ResourceType = "ocr"
+	event.ResourceID = resourceID
+	event.ResourceName = resourceName
+	audit.NewRecorder(h.pool).RecordOrLog(r.Context(), event)
 }
 
 func (h Handler) GetExtractor(w http.ResponseWriter, r *http.Request) {
@@ -121,6 +132,7 @@ func (h Handler) CreateBinding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.audit(r, "created", binding.ID, binding.Name)
 	apijson.Write(w, http.StatusCreated, binding)
 }
 

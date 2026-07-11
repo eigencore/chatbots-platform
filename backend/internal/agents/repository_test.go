@@ -72,8 +72,12 @@ func TestRepositoryCRUD(t *testing.T) {
 	})
 
 	t.Run("delete archives and hides the agent", func(t *testing.T) {
-		if err := repo.Delete(ctx, ws, created.ID); err != nil {
+		name, err := repo.Delete(ctx, ws, created.ID)
+		if err != nil {
 			t.Fatalf("Delete() error = %v", err)
+		}
+		if name != "Support Agent v2" {
+			t.Fatalf("Delete() name = %q, want Support Agent v2", name)
 		}
 		if _, err := repo.Get(ctx, ws, created.ID); !IsNotFound(err) {
 			t.Fatalf("Get() after delete error = %v, want not-found", err)
@@ -88,7 +92,7 @@ func TestRepositoryCRUD(t *testing.T) {
 	})
 
 	t.Run("delete twice is not found", func(t *testing.T) {
-		if err := repo.Delete(ctx, ws, created.ID); !IsNotFound(err) {
+		if _, err := repo.Delete(ctx, ws, created.ID); !IsNotFound(err) {
 			t.Fatalf("second Delete() error = %v, want not-found", err)
 		}
 	})

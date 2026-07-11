@@ -426,7 +426,7 @@ UpsertContactRequest = {
 
 ## Audit events (global)
 
-Read-only feed; rows are written server-side by domain mutations (rollout is incremental — Phase 3 domains write on create/update/delete; older domains are being wired progressively).
+Read-only feed; rows are written server-side by domain mutations: agents, tools, ocr (extractors/bindings), skills, channels, mcp-servers, knowledge-bases, and contacts write on create/update/delete. Prompts keep their own dedicated audit endpoints (`/api/v1/prompts/{id}/audit`).
 
 | Method & path | Request | Response |
 |---|---|---|

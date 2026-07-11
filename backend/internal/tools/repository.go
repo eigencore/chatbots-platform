@@ -177,20 +177,20 @@ func (r Repository) Update(ctx context.Context, workspaceID string, toolID strin
 	return tool, nil
 }
 
-// Delete soft-deletes by archiving. Archived tools are excluded from reads,
-// so archiving an already-archived id reports not found.
-func (r Repository) Delete(ctx context.Context, workspaceID string, toolID string) error {
-	tag, err := r.pool.Exec(ctx, `
+// Delete soft-deletes by archiving and reports the archived tool's name.
+// Archived tools are excluded from reads, so archiving an already-archived id
+// reports not found.
+func (r Repository) Delete(ctx context.Context, workspaceID string, toolID string) (string, error) {
+	var name string
+	err := r.pool.QueryRow(ctx, `
 		UPDATE tools SET status='archived', updated_at=NOW()
 		WHERE workspace_id=$1 AND id=$2 AND status <> 'archived'
-	`, workspaceID, toolID)
+		RETURNING name
+	`, workspaceID, toolID).Scan(&name)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if tag.RowsAffected() == 0 {
-		return pgx.ErrNoRows
-	}
-	return nil
+	return name, nil
 }
 
 type toolScanner interface {

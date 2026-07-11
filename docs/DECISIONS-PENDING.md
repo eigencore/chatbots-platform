@@ -20,7 +20,7 @@ architecture.md §10 left goose vs golang-migrate open; the Phase 1 instructions
 
 ## Open (need a real decision)
 
-- **Audit rollout to pre-phase-3 domains** — skills/channels/mcp-servers/knowledge-bases/contacts write to `audit_events`; agents/tools/ocr mutations don't yet (prompts keep their own dedicated audit tables). Wire them incrementally.
+- **Prompts audit unification** — every domain (agents, tools, ocr, skills, channels, mcp-servers, knowledge-bases, contacts) writes to `audit_events`; prompts keep their own dedicated `prompt_audit_events` + git mirror. Decide whether prompts should dual-write to the global feed.
 
 - **pgvector index strategy** (HNSW vs IVFFlat, quantization, partitioning) — blocks KB search; storage CRUD can ship without it (architecture.md §10).
 - **In-house LLM trace/span storage design** — blocks agent runtime observability (architecture.md §7).
