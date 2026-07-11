@@ -1,0 +1,203 @@
+# API Contracts
+
+Status: **living document** — seeded 2026-07-10 from the implemented backend code.
+Owner: **backend agent**. Every new or changed endpoint is documented here BEFORE implementation. The frontend consumes ONLY what is documented here — if an endpoint is not in this file, it does not exist.
+
+Verified against: `backend/internal/httpapi/server.go` (routes), `internal/*/model.go` (shapes), `internal/apijson/respond.go` (errors).
+
+---
+
+## Conventions
+
+- **Base URL:** `http://localhost:18080` in local dev (frontend: `VITE_API_BASE_URL`). All domain routes are under `/api/v1`.
+- **Workspace scoping:** header `X-Workspace-ID: <id>` (fallback: query `workspace_id`; default `"default"`). Send it on every domain request.
+- **Actor (prompts audit):** headers `X-Actor-ID` and `X-Actor-Email`. Defaults: `local-dev` / `local-dev@chatbots-platform.local`. (Temporary until auth lands.)
+- **Content type:** `application/json`. Request bodies are decoded with `DisallowUnknownFields` — **unknown fields cause a 400.** Do not send extra keys.
+- **Errors:** all non-2xx responses have the shape `{"error": "<message>"}`.
+  - `400` — invalid JSON body / missing required field / unknown field.
+  - `404` — resource not found in this workspace.
+  - `500` — internal error (generic message; details go to server logs).
+  - `503` — `{"error": "DATABASE_URL is not configured"}` — the DB is unavailable. Every domain endpoint can return this; the frontend must handle it as a distinct "backend up, storage down" state.
+- **Timestamps:** RFC 3339 strings (Go `time.Time` JSON encoding). Nullable fields are `null`, not omitted.
+- **`*Json` fields** (`configJson`, `inputSchemaJson`, …) are raw JSON values (object/array), not strings.
+- List endpoints return **bare JSON arrays** (no envelope, no pagination yet).
+
+---
+
+## Health
+
+| Method & path | Response |
+|---|---|
+| `GET /healthz` | `200 {"status":"ok"}` |
+| `GET /readyz` | `200` when DB pingable, `503` otherwise |
+
+## LLM catalog (static, no DB)
+
+| Method & path | Response |
+|---|---|
+| `GET /api/v1/llm/providers` | `200` → `Provider[]` |
+| `GET /api/v1/llm/models` | `200` → `Model[]` (flattened across providers) |
+
+```ts
+Provider = { id: string, label: string, models: Model[], status: "available" | "requires_secret" }
+Model    = { contextWindow: number, id: string, label: string, recommendedFor: string[] }
+```
+
+## Agents
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /api/v1/agents` | — | `200` → `Agent[]` |
+| `POST /api/v1/agents` | `CreateAgentRequest` (`name` required) | `201` → `Agent` |
+| `GET /api/v1/agents/{id}` | — | `200` → `Agent` \| `404` |
+
+```ts
+Agent = {
+  id: string, workspaceId: string, slug: string, name: string, description: string,
+  status: string,            // "draft" | "active" | "paused" | "archived"
+  icon: string, color: string, owner: string,
+  latestVersion: AgentVersion, createdAt: string, updatedAt: string
+}
+AgentVersion = {
+  id: string, version: number, modelId: string, promptRef: string,
+  promptVersion: number | null, temperature: number | null, maxSteps: number,
+  routingMode: string,       // "direct" | "tool_use" | "planner" | "router"
+  responseMode: string,      // "text" | "json_schema" | "tool_result"
+  configJson: unknown        // raw JSON object
+}
+CreateAgentRequest = {
+  slug?: string, name: string, description?: string, status?: string,
+  icon?: string, color?: string, owner?: string,
+  version: {                 // same fields as AgentVersion minus id/version
+    modelId?: string, promptRef?: string, promptVersion?: number | null,
+    temperature?: number | null, maxSteps?: number, routingMode?: string,
+    responseMode?: string, configJson?: unknown
+  }
+}
+```
+
+> **Not implemented yet:** PATCH/DELETE for agents (backend Phase 1 will add them and document here first).
+
+## Tools
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /api/v1/tools` | — | `200` → `Tool[]` |
+| `POST /api/v1/tools` | `CreateToolRequest` (`name` required) | `201` → `Tool` |
+| `GET /api/v1/tools/{id}` | — | `200` → `Tool` \| `404` |
+
+```ts
+Tool = {
+  id: string, workspaceId: string, slug: string, name: string, description: string,
+  status: string,            // "draft" | "enabled" | "disabled" | "archived"
+  owner: string, tags: string[],
+  latestVersion: ToolVersion, createdAt: string, updatedAt: string
+}
+ToolVersion = {
+  id: string, version: number,
+  inputSchemaJson: unknown, outputSchemaJson: unknown,
+  invocationType: string,    // "http" | "internal" | "mcp" | "cloud_task" | "pubsub" | "mock"
+  invocationConfigJson: unknown,
+  authMode: string,          // "none" | "api_key" | "oauth" | "service_account" | "secret_ref"
+  secretRef: string | null, timeoutMs: number, retryPolicyJson: unknown
+}
+CreateToolRequest = {
+  slug?: string, name: string, description?: string, status?: string,
+  owner?: string, tags?: string[],
+  version: { /* ToolVersion fields minus id/version; secretRef is string, not null */ }
+}
+```
+
+> **Not implemented yet:** PATCH/DELETE for tools.
+
+## Prompts (full CRUD + versions + audit)
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /api/v1/prompts` | — | `200` → `Prompt[]` |
+| `POST /api/v1/prompts` | `UpsertPromptRequest` (`name`, `template` required) | `201` → `Prompt` |
+| `GET /api/v1/prompts/{id}` | — | `200` → `Prompt` \| `404` |
+| `PATCH /api/v1/prompts/{id}` | `UpsertPromptRequest` | `200` → `Prompt` \| `404` |
+| `DELETE /api/v1/prompts/{id}` | — | `200` → `{"status":"deleted"}` \| `404` (soft delete) |
+| `GET /api/v1/prompts/{id}/versions` | — | `200` → `PromptVersion[]` |
+| `GET /api/v1/prompts/{id}/audit` | — | `200` → `AuditEvent[]` |
+
+```ts
+Prompt = {
+  id: string, workspaceId: string, slug: string, name: string, description: string,
+  folder: string, agent: string,
+  status: string,            // "draft" | "active" | "archived" | "deleted"
+  owner: string, tags: string[],
+  editorMode: string,        // "markdown" | "xml" | "plain"
+  template: string, variables: string[],
+  version: string,           // e.g. "v3" (string, not number)
+  versionId: string, gitCommitSha: string | null,
+  createdAt: string, updatedAt: string
+}
+PromptVersion = {
+  id: string, promptId: string, version: string, editorMode: string,
+  template: string, variables: string[], changeSummary: string,
+  gitCommitSha: string | null, createdBy: string, createdAt: string
+}
+AuditEvent = {
+  id: string, promptId: string | null, promptVersionId: string | null,
+  actorId: string, actorEmail: string,
+  action: string,            // "created" | "updated" | "deleted"
+  diff: string, gitCommitSha: string | null, createdAt: string
+}
+UpsertPromptRequest = {
+  agent?: string, changeSummary?: string, description?: string, editorMode?: string,
+  folder?: string, name: string, owner?: string, status?: string, tags?: string[],
+  template: string, variables?: string[]
+}
+```
+
+## OCR (extractors, bindings, runs)
+
+> Note: this domain will be reshaped per [ocr-redesign.md](./ocr-redesign.md) (extractor = user-defined JSON Schema, taxonomy table, worker execution). The shapes below are what exists TODAY. The backend agent will update this section before changing them.
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /api/v1/ocr/extractors` | — | `200` → `Extractor[]` |
+| `POST /api/v1/ocr/extractors` | `CreateExtractorRequest` (`name` required) | `201` → `Extractor` |
+| `GET /api/v1/ocr/extractors/{id}` | — | `200` → `Extractor` \| `404` |
+| `GET /api/v1/ocr/bindings` | — | `200` → `Binding[]` |
+| `POST /api/v1/ocr/bindings` | `CreateBindingRequest` | `201` → `Binding` |
+| `GET /api/v1/ocr/runs` | — | `200` → `Run[]` |
+| `POST /api/v1/ocr/runs` | `CreateRunRequest` | `202` → `Run` (status `"queued"`; **no worker consumes runs yet**) |
+
+```ts
+Extractor = {
+  id: string, workspaceId: string, slug: string, name: string, description: string,
+  status: string, owner: string, tags: string[], failureReason: string | null,
+  latestVersion: ExtractorVersion, createdAt: string, updatedAt: string
+}
+ExtractorVersion = {
+  id: string, version: number,
+  provider: string,          // "anthropic" | "openai" | "google"
+  providerConfigJson: unknown, inputTypes: string[],
+  outputSchemaJson: unknown, promptTemplate: string,
+  normalizationJson: unknown, confidencePolicyJson: unknown, fallbackPolicyJson: unknown
+}
+Binding = {
+  id: string, workspaceId: string, extractorVersionId: string, name: string,
+  consumerType: string,      // "agent" | "channel" | "workflow"
+  consumerId: string, consumerName: string, trigger: string, enabled: boolean,
+  minConfidence: number, lowConfidenceAction: string,
+  createdAt: string, updatedAt: string
+}
+Run = {
+  id: string, workspaceId: string, extractorVersionId: string, bindingId: string | null,
+  sourceType: string, sourceUri: string,
+  status: string,            // "queued" | "running" | "succeeded" | "failed"
+  provider: string, confidence: number | null, latencyMs: number | null,
+  outputJson: unknown, errorMessage: string | null,
+  createdAt: string, completedAt: string | null
+}
+```
+
+---
+
+## Not implemented (do not consume)
+
+skills, channels, mcp-servers, knowledge-bases, contacts, ai-chat, global audit-logs, organizations/workspaces management, auth. These arrive in backend Phases 1–3; each will be documented here before its endpoints exist.

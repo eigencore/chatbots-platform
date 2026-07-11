@@ -1,0 +1,106 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Space Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --background: #000000;
+  --foreground: #efece3;
+  --muted: #9aa6b8;
+  --muted-foreground: #7f8da4;
+  --card: #05070b;
+  --card-strong: #0a0f18;
+  --border: #172337;
+  --border-strong: #34527d;
+  --primary: #4a70a9;
+  --primary-foreground: #f8fbff;
+  --primary-soft: rgb(74 112 169 / 16%);
+  --primary-active: rgb(143 171 212 / 18%);
+  --accent: #8fabd4;
+  --deep: #34527d;
+  --ring: #8fabd4;
+  --radius: 5px;
+  --success: #4fb477;
+  --warning: #d6a642;
+  --danger: #d46a6a;
+}
+
+:root.light {
+  color-scheme: light;
+  --background: #efece3;
+  --foreground: #07111f;
+  --muted: #526175;
+  --muted-foreground: #68758a;
+  --card: #f8f6ef;
+  --card-strong: #ffffff;
+  --border: #d8d2c4;
+  --border-strong: #8fabd4;
+  --primary: #34527d;
+  --primary-foreground: #ffffff;
+  --primary-soft: rgb(74 112 169 / 14%);
+  --primary-active: rgb(74 112 169 / 18%);
+  --accent: #4a70a9;
+  --deep: #243b5e;
+  --ring: #34527d;
+  --success: #237a4a;
+  --warning: #9a6b12;
+  --danger: #a33d3d;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--background);
+  font-family: var(--font-sans);
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  background:
+    linear-gradient(var(--background), var(--background)),
+    radial-gradient(circle at 1px 1px, rgb(143 171 212 / 28%) 1px, transparent 0);
+  background-size: auto, 20px 20px;
+  color: var(--foreground);
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+::selection {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.badge-charm {
+  background: transparent;
+}
+
+:root.light .badge-charm {
+  background: color-mix(in srgb, currentColor 13%, transparent);
+}
+
+.pixel-surface {
+  background:
+    linear-gradient(135deg, rgb(74 112 169 / 8%) 0 25%, transparent 25% 100%),
+    var(--card);
+  background-size: 14px 14px, auto;
+}

@@ -1,0 +1,39 @@
+services:
+  postgres:
+    image: postgres:18.4-alpine
+    environment:
+      POSTGRES_DB: chatbots_platform
+      POSTGRES_USER: chatbots
+      POSTGRES_PASSWORD: chatbots
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chatbots -d chatbots_platform"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./backend/migrations:/docker-entrypoint-initdb.d:ro
+
+  backend:
+    build:
+      context: ./backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgres://chatbots:chatbots@postgres:5432/chatbots_platform?sslmode=disable
+      DB_MAX_CONNS: 5
+      LOG_LEVEL: debug
+      PORT: 8080
+      PROMPT_GIT_REPO_PATH: /data/prompt-git
+    ports:
+      - "18080:8080"
+    volumes:
+      - prompt_git_data:/data/prompt-git
+
+volumes:
+  postgres_data:
+  prompt_git_data:

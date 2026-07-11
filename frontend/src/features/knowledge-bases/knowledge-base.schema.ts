@@ -1,0 +1,26 @@
+import { z } from 'zod'
+
+export const KnowledgeBaseStatusSchema = z.enum(['ready', 'indexing', 'failed', 'draft'])
+export const KnowledgeBaseSourceSchema = z.enum(['documents', 'website', 'database', 'manual'])
+
+export const KnowledgeBaseSchema = z.object({
+  agents: z.array(z.string()),
+  chunkCount: z.number(),
+  description: z.string(),
+  embeddingModel: z.string(),
+  id: z.string(),
+  lastIndexedAt: z.string(),
+  name: z.string(),
+  owner: z.string(),
+  source: KnowledgeBaseSourceSchema,
+  status: KnowledgeBaseStatusSchema,
+  tags: z.array(z.string()),
+  vectorStore: z.string(),
+})
+
+export const KnowledgeBaseFormSchema = KnowledgeBaseSchema.omit({ id: true, lastIndexedAt: true })
+
+export type KnowledgeBase = z.infer<typeof KnowledgeBaseSchema>
+export type KnowledgeBaseFormValues = z.infer<typeof KnowledgeBaseFormSchema>
+export type KnowledgeBaseStatus = z.infer<typeof KnowledgeBaseStatusSchema>
+export type KnowledgeBaseSource = z.infer<typeof KnowledgeBaseSourceSchema>
