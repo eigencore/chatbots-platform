@@ -2,8 +2,10 @@ import { z } from 'zod'
 
 const DEFAULT_API_BASE_URL = 'http://localhost:18080'
 const DEFAULT_WORKSPACE_ID = 'default'
+const DEFAULT_ORG_SLUG = 'eigencore'
 const DEFAULT_ACTOR_ID = 'local-dev'
 const DEFAULT_ACTOR_EMAIL = 'local-dev@chatbots-platform.local'
+let activeWorkspaceId: string | null = null
 
 const ErrorResponseSchema = z.object({ error: z.string() })
 
@@ -33,7 +35,19 @@ export function getApiBaseUrl(): string {
 }
 
 export function getWorkspaceId(): string {
-  return import.meta.env.VITE_WORKSPACE_ID ?? DEFAULT_WORKSPACE_ID
+  return activeWorkspaceId ?? import.meta.env.VITE_WORKSPACE_ID ?? import.meta.env.VITE_WORKSPACE_SLUG ?? DEFAULT_WORKSPACE_ID
+}
+
+export function setWorkspaceId(workspaceId: string): void {
+  activeWorkspaceId = workspaceId.trim().length > 0 ? workspaceId : null
+}
+
+export function getDefaultOrgSlug(): string {
+  return import.meta.env.VITE_ORG_SLUG ?? DEFAULT_ORG_SLUG
+}
+
+export function getDefaultWorkspaceSlug(): string {
+  return import.meta.env.VITE_WORKSPACE_SLUG ?? import.meta.env.VITE_WORKSPACE_ID ?? DEFAULT_WORKSPACE_ID
 }
 
 export function getActorHeaders(): Record<string, string> {

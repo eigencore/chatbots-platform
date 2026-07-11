@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { ApiError, apiRequest, isDatabaseUnavailableError } from './api-client'
+import { ApiError, apiRequest, isDatabaseUnavailableError, setWorkspaceId } from './api-client'
 
 afterEach(() => {
+  setWorkspaceId('')
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -11,6 +12,7 @@ describe('apiRequest', () => {
   it('sends workspace and actor headers and parses the response schema', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
+    setWorkspaceId('support-lab')
 
     const result = await apiRequest('/api/v1/example', { responseSchema: z.object({ ok: z.boolean() }) })
 
@@ -19,8 +21,19 @@ describe('apiRequest', () => {
     expect(request?.[0]).toBe('http://localhost:18080/api/v1/example')
     expect(request?.[1]?.headers).toBeInstanceOf(Headers)
     const headers = request?.[1]?.headers as Headers
-    expect(headers.get('X-Workspace-ID')).toBe('default')
+    expect(headers.get('X-Workspace-ID')).toBe('support-lab')
     expect(headers.get('X-Actor-ID')).toBe('local-dev')
+  })
+
+  it('falls back to the env workspace when route scope is cleared', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    setWorkspaceId('')
+
+    await apiRequest('/api/v1/example', { responseSchema: z.object({ ok: z.boolean() }) })
+
+    const headers = fetchMock.mock.calls[0]?.[1]?.headers as Headers
+    expect(headers.get('X-Workspace-ID')).toBe('default')
   })
 
   it('normalizes database unavailable responses', async () => {

@@ -5,11 +5,13 @@ import { toast } from 'sonner'
 import { EigenCoreMark } from '../brand/eigencore-mark'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
+import { setWorkspaceId } from '../../lib/api-client'
 import { ThemeToggle } from './theme-toggle'
 import { navGroups } from './nav'
 
 export function AppShell() {
   const { orgSlug, workspaceSlug } = useParams({ from: '/dashboard/$orgSlug/$workspaceSlug' })
+  setWorkspaceId(workspaceSlug)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false)
   const workspaceMenuRef = useRef<HTMLDivElement>(null)
@@ -165,42 +167,8 @@ function Sidebar({ className = 'hidden lg:block', onNavigate, orgSlug, workspace
   )
 }
 
-const fallbackWorkspace = { slug: 'main', name: 'Main', environment: 'prod' }
-const fallbackOrganization = {
-  slug: 'eigencore',
-  name: 'EigenCore',
-  workspaces: [
-    fallbackWorkspace,
-    { slug: 'support-lab', name: 'Support Lab', environment: 'dev' },
-    { slug: 'risk-sandbox', name: 'Risk Sandbox', environment: 'stg' },
-  ],
-}
-
-const mockOrganizations = [
-  fallbackOrganization,
-  {
-    slug: 'cashea',
-    name: 'Cashea',
-    workspaces: [
-      { slug: 'cx-prod', name: 'CX Prod', environment: 'prod' },
-      { slug: 'ops-qa', name: 'Ops QA', environment: 'dev' },
-    ],
-  },
-]
-
 function WorkspaceSwitcherPanel({ onClose, orgSlug, workspaceSlug }: { onClose: () => void; orgSlug: string; workspaceSlug: string }) {
   const navigate = useNavigate()
-  const currentOrg = mockOrganizations.find((org) => org.slug === orgSlug) ?? fallbackOrganization
-  const currentWorkspace = currentOrg.workspaces.find((workspace) => workspace.slug === workspaceSlug) ?? fallbackWorkspace
-
-  const handleSwitch = async (nextOrgSlug: string, nextWorkspaceSlug: string) => {
-    await navigate({
-      params: { orgSlug: nextOrgSlug, workspaceSlug: nextWorkspaceSlug },
-      to: '/dashboard/$orgSlug/$workspaceSlug',
-    })
-    toast.success(`Switched to ${nextOrgSlug}/${nextWorkspaceSlug}`)
-    onClose()
-  }
 
   const handleOpenSettings = async (target: 'workspace' | 'organization') => {
     await navigate({
@@ -216,36 +184,16 @@ function WorkspaceSwitcherPanel({ onClose, orgSlug, workspaceSlug }: { onClose: 
         <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--muted)]">Current workspace</div>
         <div className="mt-2 flex items-center justify-between gap-3">
           <div>
-            <div className="text-sm font-semibold text-[var(--foreground)]">{currentWorkspace.name}</div>
-            <div className="mt-1 text-xs text-[var(--muted)]">{currentOrg.name} / {currentWorkspace.slug}</div>
+            <div className="text-sm font-semibold text-[var(--foreground)]">{workspaceSlug}</div>
+            <div className="mt-1 text-xs text-[var(--muted)]">{orgSlug} / {workspaceSlug}</div>
           </div>
-          <Badge>{currentWorkspace.environment}</Badge>
+          <Badge>route scoped</Badge>
         </div>
       </div>
 
-      <div className="max-h-80 overflow-y-auto py-2">
-        {mockOrganizations.map((org) => (
-          <div className="py-1" key={org.slug}>
-            <div className="px-3 pb-1 font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--muted-foreground)]">{org.name}</div>
-            {org.workspaces.map((workspace) => {
-              const isCurrent = org.slug === orgSlug && workspace.slug === workspaceSlug
-              return (
-                <button
-                  className={`flex w-full items-center justify-between gap-3 rounded-[var(--radius)] px-3 py-2 text-left text-sm hover:bg-[var(--primary-soft)] ${isCurrent ? 'bg-[var(--primary-soft)] text-[var(--foreground)]' : 'text-[var(--muted)] hover:text-[var(--foreground)]'}`}
-                  key={`${org.slug}-${workspace.slug}`}
-                  onClick={() => void handleSwitch(org.slug, workspace.slug)}
-                  type="button"
-                >
-                  <span>
-                    <span className="block font-medium">{workspace.name}</span>
-                    <span className="mt-0.5 block font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--muted-foreground)]">{org.slug}/{workspace.slug}</span>
-                  </span>
-                  <Badge>{workspace.environment}</Badge>
-                </button>
-              )
-            })}
-          </div>
-        ))}
+      <div className="p-3 text-sm leading-6 text-[var(--muted)]">
+        Workspace listing is waiting on the organizations/workspaces API contract. Until then, API calls use this route workspace as
+        <span className="font-mono text-[var(--foreground)]"> X-Workspace-ID</span>.
       </div>
 
       <div className="grid gap-2 border-t border-[var(--border)] p-2">

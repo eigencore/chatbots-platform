@@ -1,53 +1,87 @@
 import { z } from 'zod'
 
-export const OcrPipelineStatusSchema = z.enum(['enabled', 'draft', 'paused', 'failed'])
-export const OcrProviderSchema = z.enum(['google_document_ai', 'nutrient', 'tesseract', 'custom'])
-export const OcrBindingConsumerTypeSchema = z.enum(['tool', 'skill', 'agent', 'channel', 'kb_ingestion'])
-export const OcrBindingTriggerSchema = z.enum(['attachment_received', 'tool_call', 'manual_run', 'kb_document_ingested', 'channel_event'])
-export const OcrLowConfidenceActionSchema = z.enum(['fallback_provider', 'ask_human', 'skip', 'continue_with_warning'])
+export const OcrFieldTypeSchema = z.enum(['string', 'number', 'integer', 'boolean', 'date'])
+export const OcrRunStatusSchema = z.enum(['queued', 'running', 'succeeded', 'failed'])
+export const OcrProviderSchema = z.enum(['anthropic', 'openai', 'google'])
 
-export const OcrPipelineSchema = z.object({
-  agents: z.array(z.string()),
-  averageLatencyMs: z.number(),
-  description: z.string(),
-  documentsProcessed: z.number(),
-  failureReason: z.string().nullable(),
+export const OcrExtractorVersionApiSchema = z.object({
+  confidencePolicyJson: z.unknown(),
+  fallbackPolicyJson: z.unknown(),
   id: z.string(),
   inputTypes: z.array(z.string()),
-  name: z.string(),
-  outputFormat: z.string(),
-  owner: z.string(),
+  normalizationJson: z.unknown(),
+  outputSchemaJson: z.unknown(),
+  promptTemplate: z.string(),
   provider: OcrProviderSchema,
-  status: OcrPipelineStatusSchema,
-  successRate: z.number(),
+  providerConfigJson: z.unknown(),
+  version: z.number().int(),
+})
+
+export const OcrExtractorApiSchema = z.object({
+  createdAt: z.string(),
+  description: z.string(),
+  failureReason: z.string().nullable(),
+  id: z.string(),
+  latestVersion: OcrExtractorVersionApiSchema,
+  name: z.string(),
+  owner: z.string(),
+  slug: z.string(),
+  status: z.string(),
   tags: z.array(z.string()),
   updatedAt: z.string(),
+  workspaceId: z.string(),
 })
 
-export const OcrPipelineFormSchema = OcrPipelineSchema.omit({ id: true, updatedAt: true })
-
-export const OcrBindingSchema = z.object({
+export const OcrBindingApiSchema = z.object({
+  consumerId: z.string(),
   consumerName: z.string(),
-  consumerType: OcrBindingConsumerTypeSchema,
+  consumerType: z.string(),
+  createdAt: z.string(),
   enabled: z.boolean(),
-  extractorId: z.string(),
-  extractorName: z.string(),
+  extractorVersionId: z.string(),
   id: z.string(),
-  lowConfidenceAction: OcrLowConfidenceActionSchema,
+  lowConfidenceAction: z.string(),
   minConfidence: z.number(),
   name: z.string(),
-  trigger: OcrBindingTriggerSchema,
+  trigger: z.string(),
   updatedAt: z.string(),
+  workspaceId: z.string(),
 })
 
-export const OcrBindingFormSchema = OcrBindingSchema.omit({ id: true, updatedAt: true })
+export const OcrRunApiSchema = z.object({
+  bindingId: z.string().nullable(),
+  completedAt: z.string().nullable(),
+  confidence: z.number().nullable(),
+  createdAt: z.string(),
+  errorMessage: z.string().nullable(),
+  extractorVersionId: z.string(),
+  id: z.string(),
+  latencyMs: z.number().nullable(),
+  outputJson: z.unknown(),
+  provider: OcrProviderSchema,
+  sourceType: z.string(),
+  sourceUri: z.string(),
+  status: OcrRunStatusSchema,
+  workspaceId: z.string(),
+})
 
-export type OcrPipeline = z.infer<typeof OcrPipelineSchema>
-export type OcrPipelineFormValues = z.infer<typeof OcrPipelineFormSchema>
-export type OcrPipelineStatus = z.infer<typeof OcrPipelineStatusSchema>
-export type OcrProvider = z.infer<typeof OcrProviderSchema>
-export type OcrBinding = z.infer<typeof OcrBindingSchema>
-export type OcrBindingConsumerType = z.infer<typeof OcrBindingConsumerTypeSchema>
-export type OcrBindingFormValues = z.infer<typeof OcrBindingFormSchema>
-export type OcrBindingTrigger = z.infer<typeof OcrBindingTriggerSchema>
-export type OcrLowConfidenceAction = z.infer<typeof OcrLowConfidenceActionSchema>
+export const OcrBuilderFieldSchema = z.object({
+  description: z.string(),
+  name: z.string(),
+  required: z.boolean(),
+  type: OcrFieldTypeSchema,
+})
+
+export const OcrTaxonomyClassSchema = z.object({
+  description: z.string(),
+  id: z.string(),
+  label: z.string(),
+})
+
+export type OcrBindingApi = z.infer<typeof OcrBindingApiSchema>
+export type OcrBuilderField = z.infer<typeof OcrBuilderFieldSchema>
+export type OcrExtractorApi = z.infer<typeof OcrExtractorApiSchema>
+export type OcrFieldType = z.infer<typeof OcrFieldTypeSchema>
+export type OcrRunApi = z.infer<typeof OcrRunApiSchema>
+export type OcrRunStatus = z.infer<typeof OcrRunStatusSchema>
+export type OcrTaxonomyClass = z.infer<typeof OcrTaxonomyClassSchema>

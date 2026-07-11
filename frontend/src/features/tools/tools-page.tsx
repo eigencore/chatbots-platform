@@ -13,7 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { Textarea } from '../../components/ui/textarea'
 import { isDatabaseUnavailableError } from '../../lib/api-client'
 import { PageHeader } from '../shared/page-header'
-import type { Tool, ToolAuthMode, ToolEnvironment, ToolFormValues, ToolStatus } from './tool.schema'
+import type { Tool, ToolAuthMode, ToolEnvironment, ToolFormValues, ToolInvocationType, ToolStatus } from './tool.schema'
 import { useCreateTool, useTool, useTools, useUpdateTool } from './tools.api'
 
 type StatusFilter = ToolStatus | 'all'
@@ -134,7 +134,7 @@ export function ToolsPage() {
                     <TableHead>Name</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Owner</TableHead>
-                    <TableHead>Environment</TableHead>
+                    <TableHead>Type</TableHead>
                     <TableHead>Auth</TableHead>
                     <TableHead>Agents</TableHead>
                     <TableHead>Updated</TableHead>
@@ -155,7 +155,7 @@ export function ToolsPage() {
                         <Badge className={statusClassName[tool.status]}>{tool.status}</Badge>
                       </TableCell>
                       <TableCell className="text-[var(--muted)]">{tool.owner}</TableCell>
-                      <TableCell className="text-[var(--muted)]">{tool.environment}</TableCell>
+                      <TableCell className="text-[var(--muted)]">{tool.invocationType}</TableCell>
                       <TableCell className="text-[var(--muted)]">{tool.authMode}</TableCell>
                       <TableCell className="text-[var(--muted)]">{tool.agents.length}</TableCell>
                       <TableCell className="text-[var(--muted)]">{new Date(tool.updatedAt).toLocaleDateString()}</TableCell>
@@ -222,7 +222,7 @@ function ToolDrawer({ onClose, onEdit, tool }: { onClose: () => void; onEdit: (t
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <DetailItem label="Owner" value={tool.owner} />
-            <DetailItem label="Environment" value={tool.environment} />
+            <DetailItem label="Type" value={tool.invocationType} />
             <DetailItem label="Auth mode" value={tool.authMode} />
             <DetailItem label="Updated" value={new Date(tool.updatedAt).toLocaleString()} />
           </div>
@@ -250,10 +250,15 @@ type ToolFormState = {
   description: string
   environment: ToolEnvironment
   inputSchema: string
+  invocationConfig: Record<string, unknown>
+  invocationType: ToolInvocationType
   name: string
   owner: string
+  outputSchema: string
+  secretRef: string
   status: ToolStatus
   tags: string
+  timeoutMs: string
 }
 
 const defaultToolFormState: ToolFormState = {
@@ -262,10 +267,15 @@ const defaultToolFormState: ToolFormState = {
   description: '',
   environment: 'production',
   inputSchema: '{\n  "type": "object",\n  "properties": {\n    "input": { "type": "string" }\n  }\n}',
+  invocationConfig: { method: 'GET', url: '', headersTemplate: '{}', bodyTemplate: '', responseTransform: '$' },
+  invocationType: 'http',
   name: '',
   owner: '',
+  outputSchema: '{\n  "type": "object"\n}',
+  secretRef: '',
   status: 'draft',
   tags: '',
+  timeoutMs: '30000',
 }
 
 function ToolFormDrawer({ onClose, open, tool }: { onClose: () => void; open: boolean; tool: Tool | null }) {
@@ -285,7 +295,9 @@ function ToolFormDrawer({ onClose, open, tool }: { onClose: () => void; open: bo
     const values: ToolFormValues = {
       ...formState,
       agents: splitList(formState.agents),
+      secretRef: nullableString(formState.secretRef),
       tags: splitList(formState.tags),
+      timeoutMs: Number(formState.timeoutMs),
     }
 
     try {
@@ -309,11 +321,16 @@ function ToolFormDrawer({ onClose, open, tool }: { onClose: () => void; open: bo
         <Field label="Description"><Textarea required onChange={(event) => setFormState({ ...formState, description: event.target.value })} value={formState.description} /></Field>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Owner"><Input required onChange={(event) => setFormState({ ...formState, owner: event.target.value })} value={formState.owner} /></Field>
+          <Field label="Type"><Select disabled={tool?.invocationType === 'internal'} onChange={(event) => setFormState({ ...formState, invocationType: event.target.value as ToolInvocationType })} value={formState.invocationType}><option value="http">Declarative HTTP</option><option value="mock">JS expression</option><option value="internal">Native catalog</option><option value="mcp">MCP server</option></Select></Field>
           <Field label="Status"><Select onChange={(event) => setFormState({ ...formState, status: event.target.value as ToolStatus })} value={formState.status}><option value="enabled">Enabled</option><option value="draft">Draft</option><option value="disabled">Disabled</option><option value="archived">Archived</option></Select></Field>
           <Field label="Environment"><Select onChange={(event) => setFormState({ ...formState, environment: event.target.value as ToolEnvironment })} value={formState.environment}><option value="production">Production</option><option value="staging">Staging</option><option value="development">Development</option></Select></Field>
           <Field label="Auth"><Select onChange={(event) => setFormState({ ...formState, authMode: event.target.value as ToolAuthMode })} value={formState.authMode}><option value="service_account">Service account</option><option value="api_key">API key</option><option value="oauth">OAuth</option><option value="secret_ref">Secret ref</option><option value="none">None</option></Select></Field>
+          <Field label="Secret ref"><Input onChange={(event) => setFormState({ ...formState, secretRef: event.target.value })} placeholder="payments-api" value={formState.secretRef} /></Field>
+          <Field label="Timeout ms"><Input inputMode="numeric" onChange={(event) => setFormState({ ...formState, timeoutMs: event.target.value })} value={formState.timeoutMs} /></Field>
         </div>
+        <ToolTypeFields formState={formState} setFormState={setFormState} />
         <Field label="Input schema"><Textarea required onChange={(event) => setFormState({ ...formState, inputSchema: event.target.value })} value={formState.inputSchema} /></Field>
+        <Field label="Output schema"><Textarea required onChange={(event) => setFormState({ ...formState, outputSchema: event.target.value })} value={formState.outputSchema} /></Field>
         <Field label="Agents"><Input onChange={(event) => setFormState({ ...formState, agents: event.target.value })} value={formState.agents} /></Field>
         <Field label="Tags"><Input onChange={(event) => setFormState({ ...formState, tags: event.target.value })} value={formState.tags} /></Field>
         <div className="flex gap-2 border-t border-[var(--border)] pt-5">
@@ -329,13 +346,51 @@ function Field({ children, label }: { children: ReactNode; label: string }) {
   return <label className="block"><span className="mb-2 block text-sm font-medium text-[var(--foreground)]">{label}</span>{children}</label>
 }
 
+function ToolTypeFields({ formState, setFormState }: { formState: ToolFormState; setFormState: (state: ToolFormState) => void }) {
+  const config = formState.invocationConfig
+  const setConfig = (patch: Record<string, unknown>) => setFormState({ ...formState, invocationConfig: { ...config, ...patch } })
+
+  if (formState.invocationType === 'internal') {
+    return <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)] p-3 text-sm text-[var(--muted)]">Native catalog tools are synced from platform code and are read-only in this UI.</div>
+  }
+
+  if (formState.invocationType === 'mcp') {
+    return <Field label="MCP server URL"><Input onChange={(event) => setConfig({ mcpServerUrl: event.target.value })} placeholder="https://mcp.example.com" value={stringConfig(config.mcpServerUrl)} /></Field>
+  }
+
+  if (formState.invocationType === 'mock') {
+    return <Field label="JS expression"><Textarea onChange={(event) => setConfig({ expression: event.target.value })} placeholder="return { ok: true, value: args.input }" value={stringConfig(config.expression)} /></Field>
+  }
+
+  return (
+    <div className="grid gap-3">
+      <div className="grid gap-3 sm:grid-cols-[140px_1fr]">
+        <Field label="Method"><Select onChange={(event) => setConfig({ method: event.target.value })} value={stringConfig(config.method) || 'GET'}><option value="GET">GET</option><option value="POST">POST</option><option value="PATCH">PATCH</option><option value="DELETE">DELETE</option></Select></Field>
+        <Field label="URL template"><Input onChange={(event) => setConfig({ url: event.target.value })} placeholder="https://api.example.com/orders/{{args.order_id}}" value={stringConfig(config.url)} /></Field>
+      </div>
+      <Field label="Headers template"><Textarea onChange={(event) => setConfig({ headersTemplate: event.target.value })} value={stringConfig(config.headersTemplate)} /></Field>
+      <Field label="Body template"><Textarea onChange={(event) => setConfig({ bodyTemplate: event.target.value })} value={stringConfig(config.bodyTemplate)} /></Field>
+      <Field label="Response transform"><Input onChange={(event) => setConfig({ responseTransform: event.target.value })} placeholder="$.data" value={stringConfig(config.responseTransform)} /></Field>
+    </div>
+  )
+}
+
 function getToolInitialState(tool: Tool | null): ToolFormState {
   if (!tool) return defaultToolFormState
-  return { ...tool, agents: tool.agents.join(', '), tags: tool.tags.join(', ') }
+  return { ...tool, agents: tool.agents.join(', '), secretRef: tool.secretRef ?? '', tags: tool.tags.join(', '), timeoutMs: String(tool.timeoutMs) }
 }
 
 function splitList(value: string): string[] {
   return value.split(',').map((item) => item.trim()).filter(Boolean)
+}
+
+function nullableString(value: string): string | null {
+  const trimmed = value.trim()
+  return trimmed.length === 0 ? null : trimmed
+}
+
+function stringConfig(value: unknown): string {
+  return typeof value === 'string' ? value : ''
 }
 
 function DetailItem({ label, value }: { label: string; value: string }) {

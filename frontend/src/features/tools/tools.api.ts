@@ -6,8 +6,15 @@ import { ToolApiSchema, ToolFormSchema, ToolSchema, type Tool, type ToolApi, typ
 const ToolsResponseSchema = z.array(ToolApiSchema)
 const InvocationConfigSchema = z.object({
   agents: z.array(z.string()).optional(),
+  bodyTemplate: z.string().optional(),
   environment: z.enum(['production', 'staging', 'development']).optional(),
-})
+  expression: z.string().optional(),
+  headersTemplate: z.string().optional(),
+  mcpServerUrl: z.string().optional(),
+  method: z.string().optional(),
+  responseTransform: z.string().optional(),
+  url: z.string().optional(),
+}).catchall(z.unknown())
 
 type ToolFilters = {
   query: string
@@ -37,7 +44,7 @@ async function fetchTools(filters: ToolFilters): Promise<Tool[]> {
     const matchesStatus = filters.status === 'all' || tool.status === filters.status
     const matchesQuery =
       normalizedQuery.length === 0 ||
-      [tool.name, tool.description, tool.owner, tool.environment, tool.authMode, ...tool.tags, ...tool.agents].some((value) =>
+      [tool.name, tool.description, tool.owner, tool.environment, tool.authMode, tool.invocationType, ...tool.tags, ...tool.agents].some((value) =>
         value.toLowerCase().includes(normalizedQuery),
       )
 
@@ -54,10 +61,15 @@ export function fromToolApi(tool: ToolApi): Tool {
     environment: config.environment ?? 'production',
     id: tool.id,
     inputSchema: formatJson(tool.latestVersion.inputSchemaJson),
+    invocationConfig: config,
+    invocationType: tool.latestVersion.invocationType,
     name: tool.name,
     owner: tool.owner,
+    outputSchema: formatJson(tool.latestVersion.outputSchemaJson),
+    secretRef: tool.latestVersion.secretRef,
     status: tool.status,
     tags: tool.tags,
+    timeoutMs: tool.latestVersion.timeoutMs,
     updatedAt: tool.updatedAt,
   })
 }
@@ -75,12 +87,13 @@ function toBackendPayload(values: ToolFormValues) {
       invocationConfigJson: {
         agents: values.agents,
         environment: values.environment,
+        ...values.invocationConfig,
       },
-      invocationType: 'http',
-      outputSchemaJson: { type: 'object' },
+      invocationType: values.invocationType,
+      outputSchemaJson: parseJsonInput(values.outputSchema),
       retryPolicyJson: {},
-      secretRef: '',
-      timeoutMs: 30_000,
+      secretRef: values.secretRef ?? '',
+      timeoutMs: values.timeoutMs,
     },
   }
 }

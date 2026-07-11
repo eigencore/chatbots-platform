@@ -1,5 +1,6 @@
 import { createRootRoute, createRoute, createRouter, Navigate, Outlet } from '@tanstack/react-router'
 import { AppShell } from '../components/layout/app-shell'
+import { getDefaultOrgSlug, getDefaultWorkspaceSlug } from '../lib/api-client'
 import {
   AgentsRoutePage,
   AiChatRoutePage,
@@ -115,7 +116,7 @@ const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
   component: () => (
-    <Navigate params={{ orgSlug: 'eigencore', workspaceSlug: 'main' }} replace to="/dashboard/$orgSlug/$workspaceSlug" />
+    <Navigate params={{ orgSlug: getDefaultOrgSlug(), workspaceSlug: getDefaultWorkspaceSlug() }} replace to="/dashboard/$orgSlug/$workspaceSlug" />
   ),
 })
 

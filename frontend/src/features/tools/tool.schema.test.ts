@@ -37,6 +37,8 @@ describe('ToolSchema transform', () => {
   it('maps backend tool responses into the UI tool shape', () => {
     const tool = fromToolApi(ToolApiSchema.parse(validToolApi))
     expect(ToolSchema.parse(tool).agents).toEqual(['Support Core'])
+    expect(tool.invocationType).toBe('http')
+    expect(tool.secretRef).toBe('payments-api')
     expect(tool.inputSchema).toContain('paymentId')
   })
 })
