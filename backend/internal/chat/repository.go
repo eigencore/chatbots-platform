@@ -8,6 +8,7 @@ import (
 
 	"github.com/aleon/chatbots-platform/backend/internal/id"
 	"github.com/aleon/chatbots-platform/backend/internal/llmruntime"
+	"github.com/aleon/chatbots-platform/backend/internal/nativetools"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -206,10 +207,17 @@ type AgentToolSpec struct {
 	InvocationJSON  json.RawMessage
 	InputSchemaJSON json.RawMessage
 	TimeoutMs       int
+
+	// KnowledgeBaseIDs is set only on the synthetic kb.search spec derived
+	// from knowledge_base capabilities: the KBs the tool may search. The loop
+	// injects it as a reserved argument the model cannot override.
+	KnowledgeBaseIDs []string
 }
 
-// AgentTools loads the enabled tool capabilities of an agent version: the
-// pinned tool version when the capability sets one, else the latest.
+// AgentTools loads the enabled tool capabilities of an agent version (the
+// pinned tool version when the capability sets one, else the latest), plus
+// the native kb.search tool when the version has knowledge_base capabilities
+// attached — restricted to those KBs.
 func (r Repository) AgentTools(ctx context.Context, agentVersionID string) ([]AgentToolSpec, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT t.id, t.slug, t.name, t.description,
@@ -243,7 +251,85 @@ func (r Repository) AgentTools(ctx context.Context, agentVersionID string) ([]Ag
 		}
 		specs = append(specs, spec)
 	}
-	return specs, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	kbIDs, err := r.agentKnowledgeBases(ctx, agentVersionID)
+	if err != nil {
+		return nil, err
+	}
+	if len(kbIDs) == 0 {
+		return specs, nil
+	}
+
+	kbSpec, err := r.kbSearchSpec(ctx)
+	if err != nil {
+		return nil, err
+	}
+	kbSpec.KnowledgeBaseIDs = kbIDs
+	// If kb.search is also attached directly as a tool capability, the
+	// KB-restricted spec wins (an unrestricted duplicate would let the model
+	// bypass the attachment scope).
+	for i := range specs {
+		if specs[i].Slug == kbSpec.Slug {
+			specs[i] = kbSpec
+			return specs, nil
+		}
+	}
+	return append(specs, kbSpec), nil
+}
+
+// agentKnowledgeBases returns the ids of the enabled, non-archived knowledge
+// bases attached to the agent version.
+func (r Repository) agentKnowledgeBases(ctx context.Context, agentVersionID string) ([]string, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT kb.id
+		FROM agent_capabilities c
+		JOIN knowledge_bases kb ON kb.id = c.capability_id
+		WHERE c.agent_version_id = $1
+			AND c.capability_type = 'knowledge_base'
+			AND c.enabled
+			AND kb.status <> 'archived'
+		ORDER BY kb.id
+	`, agentVersionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	ids := make([]string, 0)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// kbSearchSpec loads the platform catalog row of the kb.search native tool
+// (synced from the registry at boot — tools-redesign.md §4).
+func (r Repository) kbSearchSpec(ctx context.Context) (AgentToolSpec, error) {
+	var spec AgentToolSpec
+	err := r.pool.QueryRow(ctx, `
+		SELECT t.id, t.slug, t.name, t.description,
+			v.id, v.invocation_type, v.invocation_config_json, v.input_schema_json, v.timeout_ms
+		FROM tools t
+		JOIN LATERAL (
+			SELECT tv.* FROM tool_versions tv
+			WHERE tv.tool_id = t.id
+			ORDER BY tv.version DESC
+			LIMIT 1
+		) v ON TRUE
+		WHERE t.visibility = 'platform' AND t.slug = $1 AND t.status NOT IN ('archived', 'disabled')
+	`, nativetools.KBSearchSlug).Scan(&spec.ToolID, &spec.Slug, &spec.Name, &spec.Description,
+		&spec.VersionID, &spec.InvocationType, &spec.InvocationJSON, &spec.InputSchemaJSON, &spec.TimeoutMs)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return AgentToolSpec{}, fmt.Errorf("native tool %q is not in the catalog (was SyncCatalog run at boot?)", nativetools.KBSearchSlug)
+	}
+	return spec, err
 }
 
 // PromptTemplate resolves an agent version's promptRef (prompt id or slug)

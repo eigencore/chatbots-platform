@@ -38,8 +38,9 @@ func main() {
 	if pool != nil {
 		defer pool.Close()
 
+		// Sync only reads definitions; runtime deps are wired in httpapi.
 		syncCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		syncResult, err := toolexec.SyncCatalog(syncCtx, pool, nativetools.DefaultRegistry())
+		syncResult, err := toolexec.SyncCatalog(syncCtx, pool, nativetools.DefaultRegistry(pool, nil))
 		cancel()
 		if err != nil {
 			logger.Error("failed to sync native tool catalog", "error", err)

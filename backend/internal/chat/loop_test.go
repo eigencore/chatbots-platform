@@ -62,6 +62,12 @@ func captureEmitter(events *[]capturedEvent) Emitter {
 }
 
 func newLoopFixture(t *testing.T, pool *pgxpool.Pool, workspaceID string, provider llmruntime.Provider) (Loop, Conversation) {
+	loop, conversation, _ := newLoopFixtureWithRegistry(t, pool, workspaceID, provider, toolexec.NewRegistry())
+	return loop, conversation
+}
+
+func newLoopFixtureWithRegistry(t *testing.T, pool *pgxpool.Pool, workspaceID string,
+	provider llmruntime.Provider, registry *toolexec.Registry) (Loop, Conversation, agents.Agent) {
 	t.Helper()
 	ctx := context.Background()
 
@@ -108,12 +114,12 @@ func newLoopFixture(t *testing.T, pool *pgxpool.Pool, workspaceID string, provid
 	}
 
 	executor := toolexec.NewExecutor(
-		toolexec.NewHTTPExecutor(false), toolexec.NewRegistry(),
+		toolexec.NewHTTPExecutor(false), registry,
 		toolexec.NewRunRecorder(pool), toolexec.UnconfiguredResolver{}, nil,
 	)
 	loop := NewLoop(repo, agentsRepo, llmruntime.ProviderSet{"fake": provider},
 		executor, llmtrace.NewRecorder(pool), slog.New(slog.NewTextHandler(io.Discard, nil)))
-	return loop, conversation
+	return loop, conversation, agent
 }
 
 func TestLoopRunsToolsAndPersists(t *testing.T) {

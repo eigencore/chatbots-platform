@@ -143,7 +143,7 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.
 		}
 		executor := toolexec.NewExecutor(
 			toolexec.NewHTTPExecutor(false),
-			nativetools.DefaultRegistry(),
+			nativetools.DefaultRegistry(pool, embedders),
 			toolexec.NewRunRecorder(pool),
 			toolexec.UnconfiguredResolver{},
 			mcpclient.NewInvoker(pool, mcpClient),

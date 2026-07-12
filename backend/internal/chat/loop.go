@@ -11,6 +11,7 @@ import (
 	"github.com/aleon/chatbots-platform/backend/internal/id"
 	"github.com/aleon/chatbots-platform/backend/internal/llmruntime"
 	"github.com/aleon/chatbots-platform/backend/internal/llmtrace"
+	"github.com/aleon/chatbots-platform/backend/internal/nativetools"
 	"github.com/aleon/chatbots-platform/backend/internal/toolexec"
 )
 
@@ -201,6 +202,11 @@ func (l Loop) executeTool(ctx context.Context, conversation Conversation,
 			part.Content = errorContent("invalid tool arguments: " + err.Error())
 			return part
 		}
+	}
+	if len(spec.KnowledgeBaseIDs) > 0 {
+		// Reserved scope argument, always overwritten: the model cannot widen
+		// kb.search beyond the KBs attached to this agent version.
+		args[nativetools.AllowedKnowledgeBaseIDsArg] = spec.KnowledgeBaseIDs
 	}
 
 	consumerType := "agent"

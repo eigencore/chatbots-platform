@@ -603,6 +603,14 @@ Part =
 
 The loop runs up to the agent version's `maxSteps`: `assistant(tool_use) → tool_result → assistant(...)`. All messages are persisted as completed rows (no partials); reconnect by re-fetching `GET /messages`.
 
+### Native tool `kb.search` (knowledge-base capabilities)
+
+Attaching `knowledge_base` capabilities to an agent version (see Agents § capabilities) automatically exposes the platform-native `kb.search` tool to that agent, **restricted to the attached KBs** — the restriction is injected server-side and cannot be widened by the model. The system prompt does not change; the tool is declared like any other and its results stream/persist as normal `tool_result` events (SSE contract unchanged).
+
+- Input (model-facing): `{ query: string, knowledgeBaseId?: string, topK?: number }` — `topK` default 8, max 20. If `knowledgeBaseId` is omitted, all attached KBs are searched (hybrid RRF per KB) and results are merged by fused score; if present, it must be one of the attached KBs or the call fails as a tool error (the turn continues).
+- Result content: `{ results: { knowledgeBaseId, documentId, documentName, chunkId, chunkIndex, score, content }[] }`.
+- Executions are audited in `tool_runs` like every other tool. `kb.search` appears in the tools catalog as a read-only platform row (`invocationType: "internal"`, synced from code at boot).
+
 ## Audit events (global)
 
 Read-only feed; rows are written server-side by domain mutations: agents, tools, ocr (extractors/bindings), skills, channels, mcp-servers, knowledge-bases, and contacts write on create/update/delete. Prompts keep their own dedicated audit endpoints (`/api/v1/prompts/{id}/audit`).
