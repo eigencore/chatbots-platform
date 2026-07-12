@@ -1,0 +1,9 @@
+# Migration image for the Cloud Run Job: golang-migrate (same tool and image
+# family docker-compose uses) + the repo's versioned SQL migrations baked in.
+# Built by 06-deploy.sh from the repo root so backend/migrations is in
+# context. DATABASE_URL comes from Secret Manager at job runtime.
+FROM migrate/migrate:v4.18.3
+
+COPY backend/migrations /migrations
+
+ENTRYPOINT ["/bin/sh", "-c", "migrate -path=/migrations -database=\"$DATABASE_URL\" up"]

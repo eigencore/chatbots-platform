@@ -1,0 +1,131 @@
+# Deploy to GCP on push to main. One workflow, two independent paths:
+#   backend/** → build image → migrate job → deploy api + worker
+#   frontend/** → build → Firebase Hosting
+#
+# Auth is Workload Identity Federation — no service-account JSON keys
+# (the one thing v1's CI got right; see docs/v1-lessons.md). Configure these
+# repository VARIABLES (Settings → Secrets and variables → Actions →
+# Variables):
+#   GCP_PROJECT_ID       e.g. my-project
+#   GCP_REGION           e.g. us-central1
+#   GCP_WIF_PROVIDER     projects/<num>/locations/global/workloadIdentityPools/<pool>/providers/<provider>
+#   GCP_DEPLOY_SA        deploy SA email the WIF provider is allowed to impersonate
+#   APP_DOMAIN           apex domain, e.g. example.com
+#
+# The deploy SA needs: run.admin, cloudsql.client, artifactregistry.writer,
+# iam.serviceAccountUser (on the runtime SAs), firebasehosting.admin.
+#
+# Service configuration (env vars, secrets, scaling) is owned by
+# deploy/gcp/06-deploy.sh; this workflow only moves images, so a config
+# drift never hides inside CI.
+
+name: deploy
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # WIF token exchange
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            backend:
+              - 'backend/**'
+              - 'deploy/gcp/**'
+            frontend:
+              - 'frontend/**'
+
+  deploy-backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    env:
+      REGION: ${{ vars.GCP_REGION }}
+      IMAGE_BACKEND: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/chatbots/backend
+      IMAGE_MIGRATE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/chatbots/migrate
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure docker for Artifact Registry
+        run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+
+      - name: Build and push images
+        run: |
+          docker build -t "${IMAGE_BACKEND}:${GITHUB_SHA}" backend
+          docker push "${IMAGE_BACKEND}:${GITHUB_SHA}"
+          docker build -t "${IMAGE_MIGRATE}:${GITHUB_SHA}" -f deploy/gcp/Dockerfile.migrate .
+          docker push "${IMAGE_MIGRATE}:${GITHUB_SHA}"
+
+      - name: Run migrations (Cloud Run Job)
+        run: |
+          gcloud run jobs update chatbots-migrate \
+            --project "${{ vars.GCP_PROJECT_ID }}" --region "${REGION}" \
+            --image "${IMAGE_MIGRATE}:${GITHUB_SHA}"
+          gcloud run jobs execute chatbots-migrate \
+            --project "${{ vars.GCP_PROJECT_ID }}" --region "${REGION}" --wait
+
+      - name: Deploy api
+        run: |
+          gcloud run deploy chatbots-api \
+            --project "${{ vars.GCP_PROJECT_ID }}" --region "${REGION}" \
+            --image "${IMAGE_BACKEND}:${GITHUB_SHA}" --quiet
+
+      - name: Deploy worker
+        run: |
+          gcloud run deploy chatbots-worker \
+            --project "${{ vars.GCP_PROJECT_ID }}" --region "${REGION}" \
+            --image "${IMAGE_BACKEND}:${GITHUB_SHA}" --quiet
+
+  deploy-frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Build
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: https://api.${{ vars.APP_DOMAIN }}
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - name: Deploy to Firebase Hosting
+        # firebase-tools picks up the WIF credentials via Application Default
+        # Credentials (GOOGLE_APPLICATION_CREDENTIALS set by the auth step).
+        run: |
+          bunx firebase-tools deploy \
+            --only hosting \
+            --project "${{ vars.GCP_PROJECT_ID }}" \
+            --config deploy/gcp/firebase.json
