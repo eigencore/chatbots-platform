@@ -18,6 +18,23 @@ func (r *statusRecorder) WriteHeader(status int) {
 	r.ResponseWriter.WriteHeader(status)
 }
 
+// Flush forwards to the wrapped writer so SSE streaming keeps working behind
+// the logger: embedding http.ResponseWriter promotes only its interface
+// methods, hiding the underlying Flusher from the chat handler's type
+// assertion.
+func (r *statusRecorder) Flush() {
+	if f, ok := r.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap lets http.ResponseController reach the underlying writer for the
+// controls the recorder does not re-implement (SetWriteDeadline in the SSE
+// handler).
+func (r *statusRecorder) Unwrap() http.ResponseWriter {
+	return r.ResponseWriter
+}
+
 func requestLogger(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
