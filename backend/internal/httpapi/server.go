@@ -152,6 +152,7 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.
 			executor, llmtrace.NewRecorder(pool), logger, chat.LoopConfig{
 				ProviderMaxAttempts: cfg.ChatProviderMaxRetries,
 				ToolConcurrency:     cfg.ChatToolConcurrency,
+				HistoryTokenBudget:  cfg.ChatHistoryTokenBudget,
 			})
 		chatHandler = chat.NewHandler(pool, workspaceID, loop, cfg.ChatStreamTimeout)
 	} else {

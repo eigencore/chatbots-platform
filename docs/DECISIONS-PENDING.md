@@ -51,6 +51,10 @@ Code review of the auth/chat/RAG/MCP round surfaced four issues, fixed as follow
 
 `PUT /agents/{id}/versions/{version}/capabilities` replaces the whole list atomically instead of offering incremental PATCH/POST-per-row endpoints. Rationale: the capability list is small (units, not hundreds), the natural UI is "edit the set and save", full replacement makes the operation idempotent and trivially auditable (one event per save), and it avoids diff semantics (what does PATCH mean for a removed row vs a disabled one?). Cost: read-modify-write races between two concurrent editors resolve as last-write-wins — acceptable at this scale. Reverse: add `PATCH /capabilities/{capId}` for per-row toggles later; the PUT contract stays valid alongside it.
 
+### 2026-07-11 — Chat history budget: char/4 estimator, no auto-summary
+
+The history sent to providers is pruned to `CHAT_HISTORY_TOKEN_BUDGET` (default 100k) with a **~4-chars-per-token estimator** instead of a real tokenizer, and pruning simply drops the oldest messages (tool_use/tool_result groups whole, synthetic `[earlier messages truncated]` notice, DB persistence untouched). Rationale: a real tokenizer is per-provider (tiktoken/sentencepiece), adds dependencies and CPU on every turn, and the budget is a safety valve, not billing — a ±20% estimate error is absorbed by setting the budget below the model context. Automatic summarization of dropped history was considered and deferred: it costs an extra LLM call per long conversation and introduces summary-quality failure modes. Reverse: the pruning is isolated in `internal/chat/budget.go`; swap `estimateMessageTokens` for a tokenizer or insert a summarizer step without touching the loop.
+
 ## Open (need a real decision)
 
 - **Prompts audit unification** — every domain (agents, tools, ocr, skills, channels, mcp-servers, knowledge-bases, contacts) writes to `audit_events`; prompts keep their own dedicated `prompt_audit_events` + git mirror. Decide whether prompts should dual-write to the global feed.

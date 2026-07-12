@@ -26,6 +26,9 @@ type Config struct {
 	// ChatToolConcurrency bounds how many tool calls of one step run in
 	// parallel.
 	ChatToolConcurrency int
+	// ChatHistoryTokenBudget caps the estimated tokens of the conversation
+	// history sent to providers (DB persistence is never pruned).
+	ChatHistoryTokenBudget int
 
 	QueueDriver            string
 	QueueVisibilityTimeout time.Duration
@@ -140,6 +143,15 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("CHAT_TOOL_CONCURRENCY must be greater than 0")
 	}
 	cfg.ChatToolConcurrency = int(toolConcurrency)
+
+	historyBudget, err := getEnvInt32("CHAT_HISTORY_TOKEN_BUDGET", 100_000)
+	if err != nil {
+		return Config{}, err
+	}
+	if historyBudget < 1 {
+		return Config{}, fmt.Errorf("CHAT_HISTORY_TOKEN_BUDGET must be greater than 0")
+	}
+	cfg.ChatHistoryTokenBudget = int(historyBudget)
 
 	cfg.AuthMode = getEnv("AUTH_MODE", "disabled")
 	switch cfg.AuthMode {

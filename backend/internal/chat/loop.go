@@ -43,6 +43,10 @@ type LoopConfig struct {
 	// ToolConcurrency bounds how many of a step's tool calls run in
 	// parallel. Env: CHAT_TOOL_CONCURRENCY.
 	ToolConcurrency int
+	// HistoryTokenBudget caps the estimated tokens of the history sent to
+	// the provider (persistence is never pruned). Env:
+	// CHAT_HISTORY_TOKEN_BUDGET.
+	HistoryTokenBudget int
 }
 
 const (
@@ -62,6 +66,9 @@ func NewLoop(repo Repository, agentsRepo agents.Repository, providers llmruntime
 	}
 	if cfg.ToolConcurrency < 1 {
 		cfg.ToolConcurrency = defaultToolConcurrency
+	}
+	if cfg.HistoryTokenBudget < 1 {
+		cfg.HistoryTokenBudget = defaultTokenBudget
 	}
 	return Loop{repo: repo, agents: agentsRepo, providers: providers, executor: executor,
 		trace: trace, logger: logger, cfg: cfg}
@@ -125,9 +132,10 @@ func (l Loop) Run(ctx context.Context, conversation Conversation, emit Emitter) 
 		emit("message_start", map[string]any{"id": messageID, "role": "assistant", "model": version.ModelID})
 
 		request := llmruntime.ChatRequest{
-			ModelID:     version.ModelID,
-			System:      system,
-			Messages:    history,
+			ModelID: version.ModelID,
+			System:  system,
+			// Budget-pruned view of the history; the DB keeps it complete.
+			Messages:    pruneHistory(history, l.cfg.HistoryTokenBudget),
 			Tools:       toolDefs,
 			Temperature: version.Temperature,
 		}
