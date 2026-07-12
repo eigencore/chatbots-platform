@@ -464,7 +464,7 @@ McpDiscoverResult = {
 | `GET /api/v1/knowledge-bases/{id}/documents` | — | `200` → `KBDocument[]` \| `404` |
 | `POST /api/v1/knowledge-bases/{id}/documents` | `CreateKBDocumentRequest` (`title` required) | `202` → `KBDocument` (status `"pending"`, ingestion queued) \| `404` \| `409` duplicate content in this KB |
 | `DELETE /api/v1/knowledge-bases/{id}/documents/{docId}` | — | `200` → `{"status":"deleted"}` \| `404` (hard delete, removes its chunks) |
-| `POST /api/v1/knowledge-bases/{id}/search` | `SearchRequest` | `200` → `SearchResponse` \| `404` \| `400` |
+| `POST /api/v1/knowledge-bases/{id}/search` | `SearchRequest` | `200` → `SearchResponse` \| `404` \| `400` \| `502` when embedding the query fails |
 
 ```ts
 KnowledgeBase = {

@@ -35,9 +35,11 @@ Source of truth: `docs/api-contracts.md`. Do not consume endpoints until documen
 ## Contract-blocked
 
 - Dashboard stats: dashboard/stat endpoints are not documented; keep existing mock behavior.
-- MCP test/discover endpoints are documented in the MCP section, but the Not implemented section still lists MCP test/discover. Treat as blocked until the contract is internally consistent.
 - Channel webhook ingestion endpoints are not documented; do not consume channel events beyond the documented channel metadata fields.
+- Workspace settings: only workspace create (`POST /organizations/{orgId}/workspaces`) exists; the settings view stays mocked until update endpoints are documented.
+- Organization secrets tab: no backend (secrets resolver pending in DECISIONS-PENDING); keep mocked.
 
 ## Pending integration
 
+- Organization settings: members (`GET /organizations/{orgId}/members`, `PATCH/DELETE .../members/{userId}`) and invitations (`GET/POST .../invitations`, `POST /auth/invitations/accept`) are documented and live — replace the in-memory mock in `organization-settings.api.ts` for those tabs.
 - Agent capabilities UI: the agent editor should let users attach tools, knowledge bases, and MCP servers to an agent version using the new endpoints `GET/PUT /api/v1/agents/{id}/versions/{version}/capabilities` (see api-contracts.md § Agent version capabilities). PUT is a full replacement (send the complete desired list); `skill`/`subagent`/`ocr_extractor` return 422 ("not executable yet") and should not be offered. Attaching a knowledge base implicitly gives the agent the native `kb.search` tool restricted to the attached KBs — worth surfacing in the UI copy.
