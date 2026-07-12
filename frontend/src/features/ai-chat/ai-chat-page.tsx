@@ -1,11 +1,10 @@
-import { Archive, Plus, Search, Send, Square, Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Archive, PanelLeft, Plus, Search, Send, Square, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
-import { Card, CardContent, CardHeader } from '../../components/ui/card'
-import { CompactMetrics } from '../../components/ui/compact-metrics'
+import { Card, CardContent } from '../../components/ui/card'
 import { Drawer } from '../../components/ui/drawer'
 import { EmptyState } from '../../components/ui/empty-state'
 import { Input } from '../../components/ui/input'
@@ -14,7 +13,6 @@ import { Skeleton } from '../../components/ui/skeleton'
 import { Textarea } from '../../components/ui/textarea'
 import { getWorkspaceId } from '../../lib/api-client'
 import { useAgents } from '../agents/agents.api'
-import { PageHeader } from '../shared/page-header'
 import type { Agent } from '../agents/agent.schema'
 import type { ChatMessage, Conversation, ConversationStatus, MessagePart } from './ai-chat.schema'
 import {
@@ -50,6 +48,7 @@ export function AiChatPage() {
   const [status, setStatus] = useState<StatusFilter>('active')
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null)
   const [newChatOpen, setNewChatOpen] = useState(false)
+  const [chatListOpen, setChatListOpen] = useState(false)
   const [draftMessage, setDraftMessage] = useState('')
   const [streamingState, setStreamingState] = useState<StreamingChatState | null>(null)
   const [isStreaming, setIsStreaming] = useState(false)
@@ -63,7 +62,6 @@ export function AiChatPage() {
   const messages = messagesQuery.data ?? EMPTY_MESSAGES
   const updateConversation = useUpdateChatConversation()
   const deleteConversation = useDeleteChatConversation()
-  const summary = useMemo(() => buildSummary(conversations), [conversations])
 
   useEffect(() => {
     if (!selectedConversationId && conversations[0]) setSelectedConversationId(conversations[0].id)
@@ -85,8 +83,6 @@ export function AiChatPage() {
 
     try {
       await sendChatMessageStream(selectedConversation.id, content, abortController.signal, { onEvent: setStreamingState })
-      await queryClient.invalidateQueries({ queryKey: ['ai-chat-messages', getWorkspaceId(), selectedConversation.id] })
-      await queryClient.invalidateQueries({ queryKey: ['ai-chat'] })
     } catch (error) {
       if (abortController.signal.aborted) {
         toast.info('Message stopped')
@@ -94,6 +90,12 @@ export function AiChatPage() {
         toast.error(error instanceof Error ? error.message : 'Could not send message')
       }
     } finally {
+      // Always refetch: the user message (and any completed steps) persist
+      // server-side even when the stream errors or is stopped. Only then drop
+      // the streaming bubble, or the answer renders twice.
+      await queryClient.invalidateQueries({ queryKey: ['ai-chat-messages', getWorkspaceId(), selectedConversation.id] })
+      await queryClient.invalidateQueries({ queryKey: ['ai-chat'] })
+      setStreamingState(null)
       setIsStreaming(false)
       abortControllerRef.current = null
     }
@@ -134,88 +136,82 @@ export function AiChatPage() {
   }
 
   return (
-    <div>
-      <PageHeader
-        actions={<Button onClick={() => setNewChatOpen(true)} variant="primary"><Plus className="h-4 w-4" />New chat</Button>}
-        description="Inspect persisted agent conversations, stream assistant turns and review tool activity."
-        eyebrow="Channels"
-        title="AI Chat"
-      />
+    <div className="flex h-[calc(100vh-4.5rem)] min-h-[34rem] flex-col overflow-hidden">
+      <div className="mb-2 flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
+        <div className="min-w-0">
+          <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--accent)]">Channels</div>
+          <h1 className="truncate text-lg font-semibold tracking-[-0.03em] text-[var(--foreground)]">AI Chat</h1>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button onClick={() => setChatListOpen((open) => !open)} size="sm" variant={chatListOpen ? 'secondary' : 'ghost'}><PanelLeft className="h-4 w-4" />Chats</Button>
+          <Button onClick={() => setNewChatOpen(true)} size="sm" variant="primary"><Plus className="h-4 w-4" />New</Button>
+        </div>
+      </div>
 
-      <CompactMetrics items={[
-        { label: 'conversations', tone: 'text-[var(--accent)]', value: summary.total },
-        { label: 'active', tone: 'text-[var(--success)]', value: summary.active },
-        { label: 'archived', tone: 'text-[var(--muted)]', value: summary.archived },
-        { label: 'agents', value: new Set(conversations.map((conversation) => conversation.agentId)).size },
-      ]} />
-
-      <Card>
-        <CardHeader className="space-y-4">
-          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+      <Card className="min-h-0 flex-1 overflow-hidden">
+        <CardContent className="flex h-full min-h-0 flex-col p-0">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2">
             <div>
-              <h2 className="text-base font-semibold">Conversation console</h2>
-              <p className="text-sm text-[var(--muted)]">Streaming uses the documented SSE events and reloads persisted messages after each turn.</p>
+              <h2 className="max-w-[52vw] truncate text-sm font-semibold">{selectedConversation?.title ?? 'Conversation'}</h2>
+              <p className="mt-0.5 truncate text-xs text-[var(--muted)]">{selectedConversation ? `${agentName(agents, selectedConversation.agentId)} / ${selectedConversation.agentId}` : `${conversations.length} chats`}</p>
             </div>
-            <Badge>{conversations.length} visible</Badge>
-          </div>
-          <div className="grid gap-3 lg:grid-cols-[1fr_170px]">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
-              <Input className="pl-9" onChange={(event) => setQuery(event.target.value)} placeholder="Search conversations or agent ids..." value={query} />
+            <div className="flex shrink-0 items-center gap-2">
+              {selectedConversation ? <Badge className={statusClassName[selectedConversation.status]}>{selectedConversation.status}</Badge> : null}
+              <Button disabled={isStreaming || !selectedConversation} onClick={() => void handleRename()} size="sm" variant="ghost">Rename</Button>
+              <Button disabled={isStreaming || !selectedConversation || selectedConversation.status === 'archived'} onClick={() => void handleArchive()} size="sm" variant="ghost"><Archive className="h-3.5 w-3.5" />Archive</Button>
+              <Button disabled={isStreaming || !selectedConversation} onClick={() => void handleDelete()} size="sm" variant="ghost"><Trash2 className="h-3.5 w-3.5" />Delete</Button>
             </div>
-            <Select onChange={(event) => setStatus(event.target.value as StatusFilter)} value={status}>
-              {statusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </Select>
           </div>
-        </CardHeader>
-        <CardContent className="p-0">
+
           {conversationsQuery.isLoading ? <ChatSkeleton /> : null}
           {conversationsQuery.isError ? <div className="p-4"><EmptyState description="The conversations request failed." title="Could not load conversations" /></div> : null}
           {conversations.length === 0 && !conversationsQuery.isLoading && !conversationsQuery.isError ? (
             <div className="p-4"><EmptyState action={<Button onClick={() => { setQuery(''); setStatus('active') }} variant="secondary">Clear filters</Button>} description="Create a chat or try another status/search query." title="No conversations found" /></div>
           ) : null}
           {conversations.length > 0 ? (
-            <div className="grid min-h-[620px] lg:grid-cols-[340px_minmax(0,1fr)]">
-              <aside className="border-r border-[var(--border)]">
-                {conversations.map((conversation) => (
-                  <button
-                    className={`block w-full border-b border-[var(--border)] p-4 text-left hover:bg-[var(--primary-soft)] ${conversation.id === selectedConversation?.id ? 'bg-[var(--primary-soft)]' : ''}`}
-                    key={conversation.id}
-                    onClick={() => { setSelectedConversationId(conversation.id); setStreamingState(null) }}
-                    type="button"
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="truncate font-medium text-[var(--foreground)]">{conversation.title}</div>
-                      <Badge className={statusClassName[conversation.status]}>{conversation.status}</Badge>
+            <div className={`grid min-h-0 flex-1 ${chatListOpen ? 'lg:grid-cols-[260px_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)]'}`}>
+              {chatListOpen ? (
+                <aside className="min-h-0 overflow-hidden border-r border-[var(--border)]">
+                  <div className="grid gap-2 border-b border-[var(--border)] p-2">
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted)]" />
+                      <Input className="pl-8" onChange={(event) => setQuery(event.target.value)} placeholder="Search chats" value={query} />
                     </div>
-                    <div className="mt-2 text-xs text-[var(--muted)]">{agentName(agents, conversation.agentId)} / {new Date(conversation.updatedAt).toLocaleString()}</div>
-                  </button>
-                ))}
-              </aside>
-              <section className="flex min-h-[620px] flex-col">
+                    <Select onChange={(event) => setStatus(event.target.value as StatusFilter)} value={status}>
+                      {statusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                    </Select>
+                  </div>
+                  <div className="h-full overflow-y-auto pb-20">
+                    {conversations.map((conversation) => (
+                      <button
+                        className={`block w-full border-b border-[var(--border)] px-3 py-2 text-left hover:bg-[var(--primary-soft)] ${conversation.id === selectedConversation?.id ? 'bg-[var(--primary-soft)]' : ''}`}
+                        key={conversation.id}
+                        onClick={() => { setSelectedConversationId(conversation.id); setStreamingState(null); setChatListOpen(false) }}
+                        type="button"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="truncate text-sm font-medium text-[var(--foreground)]">{conversation.title}</div>
+                          <span className={`h-2 w-2 rounded-full ${conversation.status === 'active' ? 'bg-[var(--success)]' : 'bg-[var(--muted)]'}`} />
+                        </div>
+                        <div className="mt-1 truncate text-[11px] text-[var(--muted)]">{agentName(agents, conversation.agentId)} / {new Date(conversation.updatedAt).toLocaleDateString()}</div>
+                      </button>
+                    ))}
+                  </div>
+                </aside>
+              ) : null}
+              <section className="flex min-h-0 flex-col">
                 {selectedConversation ? (
                   <>
-                    <div className="flex flex-col justify-between gap-3 border-b border-[var(--border)] p-4 sm:flex-row sm:items-center">
-                      <div>
-                        <div className="font-semibold text-[var(--foreground)]">{selectedConversation.title}</div>
-                        <div className="mt-1 text-xs text-[var(--muted)]">{agentName(agents, selectedConversation.agentId)} / {selectedConversation.agentId}</div>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        <Button disabled={isStreaming} onClick={() => void handleRename()} size="sm" variant="secondary">Rename</Button>
-                        <Button disabled={isStreaming || selectedConversation.status === 'archived'} onClick={() => void handleArchive()} size="sm" variant="secondary"><Archive className="h-3.5 w-3.5" />Archive</Button>
-                        <Button disabled={isStreaming} onClick={() => void handleDelete()} size="sm" variant="ghost"><Trash2 className="h-3.5 w-3.5" />Delete</Button>
-                      </div>
-                    </div>
-                    <div className="flex-1 space-y-3 overflow-y-auto bg-[var(--background)] p-4">
+                    <div className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-[var(--background)] p-4">
                       {messagesQuery.isLoading ? <ChatSkeleton /> : null}
                       {messagesQuery.isError ? <EmptyState description="The messages request failed." title="Could not load messages" /> : null}
                       {messages.map((message) => <MessageBubble key={message.id} message={message} />)}
                       {streamingState ? <StreamingBubble state={streamingState} /> : null}
                       {messages.length === 0 && !messagesQuery.isLoading && !messagesQuery.isError && !streamingState ? <EmptyState description="Send the first user message to start the agent loop." title="No messages yet" /> : null}
                     </div>
-                    <form className="border-t border-[var(--border)] p-4" onSubmit={handleSendMessage}>
-                      <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
-                        <Textarea disabled={selectedConversation.status === 'archived'} onChange={(event) => setDraftMessage(event.target.value)} placeholder="Send a message..." value={draftMessage} />
+                    <form className="border-t border-[var(--border)] p-3" onSubmit={handleSendMessage}>
+                      <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+                        <Textarea className="min-h-12 py-2" disabled={selectedConversation.status === 'archived'} onChange={(event) => setDraftMessage(event.target.value)} placeholder="Send a message..." value={draftMessage} />
                         {isStreaming ? (
                           <Button onClick={handleStop} type="button" variant="secondary"><Square className="h-4 w-4" />Stop</Button>
                         ) : (
@@ -328,13 +324,6 @@ function NewChatDrawer({ agents, onClose, onCreated, open }: { agents: Agent[]; 
 
 function Field({ children, label }: { children: ReactNode; label: string }) {
   return <label className="block"><span className="mb-2 block text-sm font-medium text-[var(--foreground)]">{label}</span>{children}</label>
-}
-
-function buildSummary(conversations: Conversation[]) {
-  const total = conversations.length
-  const active = conversations.filter((conversation) => conversation.status === 'active').length
-  const archived = conversations.filter((conversation) => conversation.status === 'archived').length
-  return { active, archived, total }
 }
 
 function agentName(agents: Agent[], agentId: string): string {
