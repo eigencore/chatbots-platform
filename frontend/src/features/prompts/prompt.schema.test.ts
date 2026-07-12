@@ -44,11 +44,15 @@ describe('PromptApiSchema', () => {
       createdAt: '2026-07-08T13:00:00Z',
       gitCommitSha: null,
       slug: 'support-core',
-      status: 'active',
+      status: 'published',
       versionId: 'ver-1',
       workspaceId: 'default',
     }
-    expect(PromptApiSchema.parse(prompt).status).toBe('active')
+    expect(PromptApiSchema.parse(prompt).status).toBe('published')
+  })
+
+  it('rejects the never-shipped "active" status the old contract documented', () => {
+    expect(() => PromptApiSchema.parse({ ...validPrompt, createdAt: '2026-07-08T13:00:00Z', gitCommitSha: null, slug: 'support-core', status: 'active', versionId: 'ver-1', workspaceId: 'default' })).toThrow()
   })
 })
 

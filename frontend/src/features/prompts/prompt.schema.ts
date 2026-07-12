@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 export const PromptStatusSchema = z.enum(['published', 'draft', 'archived'])
-export const PromptApiStatusSchema = z.enum(['active', 'draft', 'archived', 'deleted'])
+export const PromptApiStatusSchema = z.enum(['published', 'draft', 'archived', 'deleted'])
 export const PromptEditorModeSchema = z.enum(['markdown', 'xml', 'plain'])
 
 export const PromptSchema = z.object({
