@@ -37,3 +37,7 @@ Source of truth: `docs/api-contracts.md`. Do not consume endpoints until documen
 - Dashboard stats: dashboard/stat endpoints are not documented; keep existing mock behavior.
 - MCP test/discover endpoints are documented in the MCP section, but the Not implemented section still lists MCP test/discover. Treat as blocked until the contract is internally consistent.
 - Channel webhook ingestion endpoints are not documented; do not consume channel events beyond the documented channel metadata fields.
+
+## Pending integration
+
+- Agent capabilities UI: the agent editor should let users attach tools, knowledge bases, and MCP servers to an agent version using the new endpoints `GET/PUT /api/v1/agents/{id}/versions/{version}/capabilities` (see api-contracts.md § Agent version capabilities). PUT is a full replacement (send the complete desired list); `skill`/`subagent`/`ocr_extractor` return 422 ("not executable yet") and should not be offered. Attaching a knowledge base implicitly gives the agent the native `kb.search` tool restricted to the attached KBs — worth surfacing in the UI copy.

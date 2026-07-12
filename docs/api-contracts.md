@@ -635,4 +635,4 @@ AuditEvent = {
 
 ## Not implemented (do not consume)
 
-Channel webhook ingestion, MCP test/discover. Each will be documented here before its endpoints exist.
+Channel webhook ingestion. Each future endpoint will be documented here before it exists. (MCP test/discover, previously listed here, are implemented and documented in the MCP section.)

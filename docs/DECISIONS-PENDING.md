@@ -47,6 +47,22 @@ Code review of the auth/chat/RAG/MCP round surfaced four issues, fixed as follow
 - **Tenant-supplied URL fetches are public-network only** (`internal/safehttp`, used by KB ingestion and OCR): the dial hook rejects loopback/private/link-local (incl. the cloud metadata IP) after DNS resolution, closing the SSRF read-primitive. Consequence: url-sourced documents cannot point at localhost in local dev — use text documents instead. Reverse: an allowlist flag if a legitimate internal-fetch use case appears.
 - **Register bootstrap TOCTOU** (two concurrent first-registers could both bootstrap) — accepted as-is: deployment-time-only window, negligible in practice. Revisit with an advisory lock if it ever matters.
 
+### 2026-07-11 — No orchestration framework (Eino evaluated)
+
+The agent runtime stays a hand-rolled loop (`internal/chat/loop.go`) over native provider SDKs/APIs plus the official MCP Go SDK. Eino (CloudWeGo) was evaluated and rejected for now: it is pre-1.0 with breaking changes between releases, its MCP integration goes through mark3labs' unofficial client while we already use the official `modelcontextprotocol/go-sdk`, and there is no production evidence outside ByteDance. The loop we need (steps, tools, streaming, retries, budget) is a few hundred lines we fully control and test. Reference point: Zep's June-2026 analysis of Go agent stacks reached the same conclusion (own loop + native SDKs + official MCP). Reevaluate if Eino ships 1.0 **and** the roadmap demands graph-based multi-agent orchestration.
+
+### 2026-07-11 — Capabilities modeled without runtime
+
+`agent_capabilities.capability_type` keeps the full modeled set from migration 000001 (`tool`, `skill`, `mcp_server`, `knowledge_base`, `ocr_extractor`, `subagent`) — no schema change — but the capabilities API only accepts the types that have a runtime today (`tool`, `knowledge_base`, `mcp_server`). `skill`/`subagent`/`ocr_extractor` (and the `planner`/`router` routing modes that would drive them) are rejected with `422 "not executable yet"` so the frontend can distinguish "invalid" from "not yet". When a runtime lands, acceptance is a validation-list change, not a migration.
+
+### 2026-07-11 — kb.search scope via reserved argument injection
+
+The KB restriction for the native `kb.search` tool travels as a reserved argument (`_allowedKnowledgeBaseIds`) that the chat loop always overwrites before execution, instead of extending the `toolexec.NativeTool` interface with a per-call context struct. Rationale: zero interface churn for the only native tool that needs scoping today; the model cannot widen the scope (the loop overwrites unconditionally) and cross-workspace access is impossible anyway (repository queries are workspace-filtered). Cost: the injected scope shows up in `tool_runs.args_json` (harmless — ids only). Reverse: if a second native tool needs caller context, extend `NativeTool.Execute` with a typed `CallContext` and drop the reserved key.
+
+### 2026-07-11 — Chat retry semantics: total attempts, any-emission cutoff
+
+Two interpretations settled while implementing provider retries: (1) `CHAT_PROVIDER_MAX_RETRIES=3` counts **total attempts per step** (first call + retries), matching the "máximo 3 intentos" intent even though the name says retries; (2) retries are disabled once **any** stream event reached the client — not just `text_delta` but also `tool_use_start` — because a replayed tool_use would duplicate in the SSE stream exactly like replayed text. Both are documented in `.env.example`.
+
 ### 2026-07-11 — Capabilities API: PUT full replacement (vs PATCH incremental)
 
 `PUT /agents/{id}/versions/{version}/capabilities` replaces the whole list atomically instead of offering incremental PATCH/POST-per-row endpoints. Rationale: the capability list is small (units, not hundreds), the natural UI is "edit the set and save", full replacement makes the operation idempotent and trivially auditable (one event per save), and it avoids diff semantics (what does PATCH mean for a removed row vs a disabled one?). Cost: read-modify-write races between two concurrent editors resolve as last-write-wins — acceptable at this scale. Reverse: add `PATCH /capabilities/{capId}` for per-row toggles later; the PUT contract stays valid alongside it.
