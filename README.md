@@ -51,6 +51,12 @@ cd frontend
 bun run typecheck && bun run lint && bun run test
 ```
 
+## Deploying
+
+Production runs on GCP: Cloud Run (api + worker), Cloud Tasks (one queue per task kind), Cloud SQL (Postgres 17 + pgvector), Firebase Hosting (frontend). Provisioning is numbered bash scripts under [`deploy/gcp/`](./deploy/gcp/); continuous deploys go through [`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml) (Workload Identity Federation, no keys). The full runbook — script order, secret rotation, logs, rollback, stuck-queue playbook, costs — is [docs/deploy-gcp.md](./docs/deploy-gcp.md).
+
+Local development is unaffected: `QUEUE_DRIVER=postgres` stays the default and compose works as above.
+
 ## Documentation index
 
 | Doc | What it covers |
@@ -69,4 +75,4 @@ bun run typecheck && bun run lint && bun run test
 
 Working end to end: agents CRUD + versioned prompts, tools (HTTP/expression/native/MCP) with audited executions, agent chat with SSE streaming + tool use + per-call cost tracing, RAG knowledge bases (async ingestion, hybrid search, agentic `kb.search`), OCR extractors run by the worker, auth/RBAC with orgs and invitations, global audit feed.
 
-Known gaps are tracked in [DECISIONS-PENDING](./docs/DECISIONS-PENDING.md) (secrets resolver, Cloud Tasks client, channel webhook ingestion, chat checkpointing) and [INTEGRATION-BACKLOG](./frontend/INTEGRATION-BACKLOG.md) (dashboard metrics still mocked, organization/workspace settings views not yet wired to the real endpoints, agent capabilities UI).
+Known gaps are tracked in [DECISIONS-PENDING](./docs/DECISIONS-PENDING.md) (secrets resolver, channel webhook ingestion, chat checkpointing) and [INTEGRATION-BACKLOG](./frontend/INTEGRATION-BACKLOG.md) (dashboard metrics still mocked, organization/workspace settings views not yet wired to the real endpoints, agent capabilities UI).

@@ -73,6 +73,22 @@ Two interpretations settled while implementing provider retries: (1) `CHAT_PROVI
 
 The history sent to providers is pruned to `CHAT_HISTORY_TOKEN_BUDGET` (default 100k) with a **~4-chars-per-token estimator** instead of a real tokenizer, and pruning simply drops the oldest messages (tool_use/tool_result groups whole, synthetic `[earlier messages truncated]` notice, DB persistence untouched). Rationale: a real tokenizer is per-provider (tiktoken/sentencepiece), adds dependencies and CPU on every turn, and the budget is a safety valve, not billing — a ±20% estimate error is absorbed by setting the budget below the model context. Automatic summarization of dropped history was considered and deferred: it costs an extra LLM call per long conversation and introduces summary-quality failure modes. Reverse: the pruning is isolated in `internal/chat/budget.go`; swap `estimateMessageTokens` for a tokenizer or insert a summarizer step without touching the loop.
 
+### 2026-07-12 — Cloud Tasks driver: DB row stays the record, Cloud Tasks is only the dispatcher
+
+The `cloudtasks` queue driver (closing the "Cloud Tasks client" pending) keeps writing every task to `queue_tasks` exactly like the postgres driver — status, attempts, `last_error`, dead-letter flag — and *additionally* creates a Cloud Tasks task that pushes to the worker. Rationale: the DB row is the observability surface (the stuck-queue playbook in deploy-gcp.md queries it), the idempotency anchor (`ON CONFLICT (id) DO NOTHING`, and the Cloud Tasks task is *named* with the same ID so GCP dedupes too), and it makes the two drivers behaviorally identical from the product's point of view. Cost: one extra insert per enqueue and the possibility of a `queued` row whose `CreateTask` failed (surfaced by the playbook query; the caller also gets the error). Reverse: drop the `Record` call in `CloudTasksClient.Enqueue` and rely on Cloud Tasks' own console for visibility.
+
+### 2026-07-12 — One Cloud Tasks queue per task kind
+
+`kb.ingest_document`, `kb.reembed` and `ocr.run` each get their own queue (`<prefix>-<kind>`, mapping in `queue.QueueID`) instead of one shared queue with the kind in the payload. Rationale: per-kind `max_concurrent_dispatches` and rate caps — the whole point of adopting Cloud Tasks is hard backpressure (architecture.md §5), and OCR (provider-rate-limited) must be throttleable independently of ingestion; pausing one workload (`gcloud tasks queues pause`) must not stop the others. Cost: a new kind requires adding a queue in `05-queues.sh`. Reverse: point `QueueID` at a single queue name; the payload already carries the kind.
+
+### 2026-07-12 — Worker push endpoint: OIDC with double check, retries governed by the queue
+
+When `QUEUE_DRIVER=cloudtasks`, `cmd/worker` serves HTTP (`POST /internal/tasks/execute`, `GET /healthz`) instead of polling. Security is layered: Cloud Run `ingress=internal` + `--no-allow-unauthenticated` with `roles/run.invoker` only for the tasks SA (platform layer), and the app itself re-validates the OIDC token — audience must be `CLOUD_TASKS_WORKER_URL` and signer email must equal `CLOUD_TASKS_SERVICE_ACCOUNT` — so a platform misconfig alone cannot expose task execution. Retry/backoff belongs to the queue config (`05-queues.sh`), not the driver: the worker answers 2xx=done / 5xx=retry, and dead-letters the DB row on the delivery it knows to be the last (`X-CloudTasks-TaskRetryCount`+1 ≥ `CLOUD_TASKS_MAX_ATTEMPTS`, which must mirror the queue's `max_attempts`), answering 200 on that final failure so redelivery stops deterministically even if the two values drift. Idempotency: a delivery for an already-succeeded/dead-lettered row is acknowledged with 200 without re-executing.
+
+### 2026-07-12 — Prompt git mirror is ephemeral on Cloud Run
+
+`PROMPT_GIT_REPO_PATH` points at the Cloud Run instance filesystem (in-memory, per-instance, lost on scale-down). Accepted deliberately: Postgres is the source of truth for prompts and their audit trail (architecture.md §7); the git mirror is a debugging convenience that regenerates as prompts are saved. Consequence: the mirror is per-instance and starts empty on new instances — do not build tooling on top of it in production. Reverse: mount a Cloud Storage FUSE volume or a GCS-backed sync if a durable mirror ever matters.
+
 ## Open (need a real decision)
 
 - **Provider error bodies reach the client SSE verbatim** — pre-existing: upstream error messages (OpenAI/Google response bodies, Anthropic SDK strings) flow into the chat `error` event and tool_result errors unfiltered. They can contain provider-internal details (model names, org ids, request ids). Decide a sanitization/mapping layer (client-safe message + full detail only in logs/llm_calls) before exposing chat to end users.
@@ -86,5 +102,6 @@ The history sent to providers is pruned to `CHAT_HISTORY_TOKEN_BUDGET` (default 
 
 ## Closed
 
+- **Cloud Tasks client** — closed 2026-07-12: real `cloudtasks` driver + worker push mode implemented (`internal/queue/cloudtasks.go`, `internal/worker/push.go`); deploy assets in `deploy/gcp/`, runbook in [deploy-gcp.md](./deploy-gcp.md). Decisions logged above (DB record + external dispatcher, queue per kind, OIDC double check, ephemeral prompt mirror).
 - **pgvector index strategy** — decided 2026-07-11, see [rag-design.md](./rag-design.md): pgvector ≥ 0.8, `halfvec` + HNSW (cosine), FTS + RRF hybrid, iterative index scans for tenant filters, binary quantization as opt-in scale valve.
 - **Auth & RBAC** — decided 2026-07-11: local email+password provider (argon2id) behind an `IdentityProvider` abstraction ready for external IdPs (OAuth/OIDC, Firebase, JumpCloud); server-side sessions with HTTP-only cookies; org-level roles (owner/admin/member/viewer); `AUTH_MODE=disabled|required` for the migration window. Implemented in `backend/internal/auth` (migration `000013`); see architecture.md §10 and api-contracts.md § Auth.
