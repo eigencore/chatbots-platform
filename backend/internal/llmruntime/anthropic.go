@@ -3,6 +3,7 @@ package llmruntime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/anthropics/anthropic-sdk-go"
@@ -78,6 +79,13 @@ func (p *AnthropicProvider) Chat(ctx context.Context, req ChatRequest, onEvent f
 		}
 	}
 	if err := stream.Err(); err != nil {
+		var apiErr *anthropic.Error
+		if errors.As(err, &apiErr) {
+			return ChatResult{}, &ProviderError{
+				Provider: "anthropic", Status: apiErr.StatusCode,
+				RetryAfter: retryAfterFromResponse(apiErr.Response), Message: err.Error(),
+			}
+		}
 		return ChatResult{}, fmt.Errorf("anthropic: %w", err)
 	}
 

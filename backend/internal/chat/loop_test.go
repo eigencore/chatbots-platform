@@ -118,7 +118,7 @@ func newLoopFixtureWithRegistry(t *testing.T, pool *pgxpool.Pool, workspaceID st
 		toolexec.NewRunRecorder(pool), toolexec.UnconfiguredResolver{}, nil,
 	)
 	loop := NewLoop(repo, agentsRepo, llmruntime.ProviderSet{"fake": provider},
-		executor, llmtrace.NewRecorder(pool), slog.New(slog.NewTextHandler(io.Discard, nil)))
+		executor, llmtrace.NewRecorder(pool), slog.New(slog.NewTextHandler(io.Discard, nil)), LoopConfig{})
 	return loop, conversation, agent
 }
 

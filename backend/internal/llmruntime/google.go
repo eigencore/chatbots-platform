@@ -102,7 +102,10 @@ func (p *GoogleProvider) Chat(ctx context.Context, req ChatRequest, onEvent func
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-		return ChatResult{}, fmt.Errorf("google: upstream returned %d: %s", resp.StatusCode, truncate(string(body), 500))
+		return ChatResult{}, &ProviderError{
+			Provider: "google", Status: resp.StatusCode,
+			RetryAfter: retryAfterFromResponse(resp), Message: truncate(string(body), 500),
+		}
 	}
 
 	return googleParseStream(resp.Body, onEvent)

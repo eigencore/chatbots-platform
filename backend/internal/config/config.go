@@ -20,6 +20,10 @@ type Config struct {
 	WriteTimeout       time.Duration
 	ChatStreamTimeout  time.Duration
 
+	// ChatProviderMaxRetries caps total provider attempts per chat step
+	// (first call + transient-error retries).
+	ChatProviderMaxRetries int
+
 	QueueDriver            string
 	QueueVisibilityTimeout time.Duration
 	WorkerConcurrency      int
@@ -115,6 +119,15 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("CHAT_STREAM_TIMEOUT_MS must be greater than 0")
 	}
 	cfg.ChatStreamTimeout = time.Duration(chatStreamTimeoutMs) * time.Millisecond
+
+	providerMaxRetries, err := getEnvInt32("CHAT_PROVIDER_MAX_RETRIES", 3)
+	if err != nil {
+		return Config{}, err
+	}
+	if providerMaxRetries < 1 {
+		return Config{}, fmt.Errorf("CHAT_PROVIDER_MAX_RETRIES must be greater than 0")
+	}
+	cfg.ChatProviderMaxRetries = int(providerMaxRetries)
 
 	cfg.AuthMode = getEnv("AUTH_MODE", "disabled")
 	switch cfg.AuthMode {

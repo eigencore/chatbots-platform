@@ -149,7 +149,9 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.
 			mcpclient.NewInvoker(pool, mcpClient),
 		)
 		loop := chat.NewLoop(chat.NewRepository(pool), agents.NewRepository(pool), providers,
-			executor, llmtrace.NewRecorder(pool), logger)
+			executor, llmtrace.NewRecorder(pool), logger, chat.LoopConfig{
+				ProviderMaxAttempts: cfg.ChatProviderMaxRetries,
+			})
 		chatHandler = chat.NewHandler(pool, workspaceID, loop, cfg.ChatStreamTimeout)
 	} else {
 		chatHandler = chat.NewHandler(nil, workspaceID, chat.Loop{}, cfg.ChatStreamTimeout)

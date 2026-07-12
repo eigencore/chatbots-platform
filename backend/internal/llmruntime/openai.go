@@ -90,15 +90,19 @@ func (p *OpenAIProvider) Chat(ctx context.Context, req ChatRequest, onEvent func
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+		message := truncate(string(body), 500)
 		var parsed struct {
 			Error struct {
 				Message string `json:"message"`
 			} `json:"error"`
 		}
 		if json.Unmarshal(body, &parsed) == nil && parsed.Error.Message != "" {
-			return ChatResult{}, fmt.Errorf("openai: upstream returned %d: %s", resp.StatusCode, parsed.Error.Message)
+			message = parsed.Error.Message
 		}
-		return ChatResult{}, fmt.Errorf("openai: upstream returned %d: %s", resp.StatusCode, truncate(string(body), 500))
+		return ChatResult{}, &ProviderError{
+			Provider: "openai", Status: resp.StatusCode,
+			RetryAfter: retryAfterFromResponse(resp), Message: message,
+		}
 	}
 
 	return openaiParseStream(resp.Body, onEvent)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"time"
 
 	"github.com/aleon/chatbots-platform/backend/internal/agents"
@@ -29,14 +30,34 @@ type Loop struct {
 	executor  toolexec.Executor
 	trace     llmtrace.Recorder
 	logger    *slog.Logger
+	cfg       LoopConfig
 }
+
+// LoopConfig tunes the loop's robustness knobs; zero values fall back to the
+// documented defaults (.env.example).
+type LoopConfig struct {
+	// ProviderMaxAttempts caps total provider.Chat attempts per step (first
+	// call + transient-error retries). Env: CHAT_PROVIDER_MAX_RETRIES.
+	ProviderMaxAttempts int
+}
+
+const (
+	defaultMaxSteps            = 10
+	defaultProviderMaxAttempts = 3
+)
+
+// retryBaseDelay seeds the exponential backoff; a package var so tests can
+// shrink it.
+var retryBaseDelay = 500 * time.Millisecond
 
 func NewLoop(repo Repository, agentsRepo agents.Repository, providers llmruntime.ProviderSet,
-	executor toolexec.Executor, trace llmtrace.Recorder, logger *slog.Logger) Loop {
-	return Loop{repo: repo, agents: agentsRepo, providers: providers, executor: executor, trace: trace, logger: logger}
+	executor toolexec.Executor, trace llmtrace.Recorder, logger *slog.Logger, cfg LoopConfig) Loop {
+	if cfg.ProviderMaxAttempts < 1 {
+		cfg.ProviderMaxAttempts = defaultProviderMaxAttempts
+	}
+	return Loop{repo: repo, agents: agentsRepo, providers: providers, executor: executor,
+		trace: trace, logger: logger, cfg: cfg}
 }
-
-const defaultMaxSteps = 10
 
 // Run executes the loop for a conversation whose newest message is the
 // just-persisted user message. Returns an error only for terminal failures
@@ -105,28 +126,15 @@ func (l Loop) Run(ctx context.Context, conversation Conversation, emit Emitter) 
 
 		// No DB connection is held here: the repository uses per-statement
 		// pool calls, so the provider stream owns the wall-clock alone.
-		started := time.Now()
-		result, chatErr := provider.Chat(ctx, request, func(event llmruntime.StreamEvent) {
-			switch event.Type {
-			case "text_delta":
-				emit("text_delta", map[string]any{"delta": event.Delta})
-			case "tool_use_start":
-				emit("tool_use_start", map[string]any{"id": event.ToolUseID, "name": event.ToolName})
-			}
-		})
-		latency := time.Since(started)
-
-		costUSD := l.trace.RecordOrLog(ctx, llmtrace.Call{
-			WorkspaceID:    conversation.WorkspaceID,
-			ConversationID: &conversation.ID,
-			AgentID:        &conversation.AgentID,
-			Provider:       provider.ID(),
-			Model:          version.ModelID,
-			Latency:        latency,
-			InputTokens:    result.InputTokens,
-			OutputTokens:   result.OutputTokens,
-			Error:          chatErr,
-		})
+		result, costUSD, chatErr := l.chatStep(ctx, conversation, provider, version.ModelID, request,
+			func(event llmruntime.StreamEvent) {
+				switch event.Type {
+				case "text_delta":
+					emit("text_delta", map[string]any{"delta": event.Delta})
+				case "tool_use_start":
+					emit("tool_use_start", map[string]any{"id": event.ToolUseID, "name": event.ToolName})
+				}
+			})
 		if chatErr != nil {
 			return fmt.Errorf("%s: %w", provider.ID(), chatErr)
 		}
@@ -168,6 +176,69 @@ func (l Loop) Run(ctx context.Context, conversation Conversation, emit Emitter) 
 		history = append(history, llmruntime.Message{Role: "tool", Parts: resultParts})
 	}
 	return fmt.Errorf("conversation stopped after %d steps without a final response", maxSteps)
+}
+
+// chatStep calls the provider with bounded retries on transient errors
+// (429/5xx/network per llmruntime.IsRetryable), tracing every attempt in
+// llm_calls. Retrying is only safe while nothing has been emitted to the
+// client: once a text_delta or tool_use_start reached the SSE stream, a
+// retry would duplicate content, so the step fails exactly like before.
+// Retry-After from the provider is honored; the total budget stays bounded
+// by the stream context (CHAT_STREAM_TIMEOUT_MS).
+func (l Loop) chatStep(ctx context.Context, conversation Conversation, provider llmruntime.Provider,
+	modelID string, request llmruntime.ChatRequest,
+	onEvent func(llmruntime.StreamEvent)) (llmruntime.ChatResult, *float64, error) {
+
+	streamStarted := false
+	wrapped := func(event llmruntime.StreamEvent) {
+		streamStarted = true
+		onEvent(event)
+	}
+
+	for attempt := 1; ; attempt++ {
+		started := time.Now()
+		result, chatErr := provider.Chat(ctx, request, wrapped)
+		costUSD := l.trace.RecordOrLog(ctx, llmtrace.Call{
+			WorkspaceID:    conversation.WorkspaceID,
+			ConversationID: &conversation.ID,
+			AgentID:        &conversation.AgentID,
+			Provider:       provider.ID(),
+			Model:          modelID,
+			Latency:        time.Since(started),
+			InputTokens:    result.InputTokens,
+			OutputTokens:   result.OutputTokens,
+			Error:          chatErr,
+		})
+		if chatErr == nil {
+			return result, costUSD, nil
+		}
+		if streamStarted || attempt >= l.cfg.ProviderMaxAttempts ||
+			!llmruntime.IsRetryable(chatErr) || ctx.Err() != nil {
+			return result, costUSD, chatErr
+		}
+
+		delay := retryDelay(attempt, chatErr)
+		l.logger.Warn("provider call failed; retrying",
+			"provider", provider.ID(), "conversationId", conversation.ID,
+			"attempt", attempt, "maxAttempts", l.cfg.ProviderMaxAttempts,
+			"delay", delay, "error", chatErr)
+		select {
+		case <-ctx.Done():
+			return llmruntime.ChatResult{}, nil, chatErr
+		case <-time.After(delay):
+		}
+	}
+}
+
+// retryDelay is exponential backoff with jitter (+0..50%); a provider
+// Retry-After wins when it asks for a longer wait.
+func retryDelay(attempt int, err error) time.Duration {
+	delay := retryBaseDelay << (attempt - 1)
+	delay += time.Duration(rand.Int64N(int64(delay)/2 + 1))
+	if after := llmruntime.RetryAfterOf(err); after > delay {
+		delay = after
+	}
+	return delay
 }
 
 func toolUseParts(parts []llmruntime.Part) []llmruntime.Part {
