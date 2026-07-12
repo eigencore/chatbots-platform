@@ -2,13 +2,13 @@ import type { HTMLAttributes, TdHTMLAttributes, ThHTMLAttributes } from 'react'
 import { cn } from '../../lib/utils'
 
 export function Table({ className, ...props }: HTMLAttributes<HTMLTableElement>) {
-  return <table className={cn('w-full text-left text-sm', className)} {...props} />
+  return <table className={cn('w-full text-left text-xs', className)} {...props} />
 }
 
 export function TableHeader({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
   return (
     <thead
-      className={cn('border-b border-[var(--border)] text-xs uppercase tracking-[0.16em] text-[var(--muted)]', className)}
+      className={cn('border-b border-[var(--border)] text-[10px] uppercase tracking-[0.14em] text-[var(--muted)]', className)}
       {...props}
     />
   )
@@ -23,9 +23,9 @@ export function TableRow({ className, ...props }: HTMLAttributes<HTMLTableRowEle
 }
 
 export function TableHead({ className, ...props }: ThHTMLAttributes<HTMLTableCellElement>) {
-  return <th className={cn('px-4 py-3 font-medium', className)} {...props} />
+  return <th className={cn('px-3 py-2 font-medium', className)} {...props} />
 }
 
 export function TableCell({ className, ...props }: TdHTMLAttributes<HTMLTableCellElement>) {
-  return <td className={cn('px-4 py-3', className)} {...props} />
+  return <td className={cn('px-3 py-2', className)} {...props} />
 }

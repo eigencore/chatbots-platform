@@ -1,9 +1,10 @@
-import { Bot, Database, FileStack, Plus, Search, Server, Trash2 } from 'lucide-react'
+import { Plus, Search, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Card, CardContent, CardHeader } from '../../components/ui/card'
+import { CompactMetrics } from '../../components/ui/compact-metrics'
 import { Drawer } from '../../components/ui/drawer'
 import { EmptyState } from '../../components/ui/empty-state'
 import { Input } from '../../components/ui/input'
@@ -96,38 +97,40 @@ export function KnowledgeBasesPage() {
         title="Knowledge Bases"
       />
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <SummaryCard icon={Database} label="Knowledge bases" tone="text-[var(--accent)]" value={String(summary.total)} />
-        <SummaryCard icon={FileStack} label="Documents" tone="text-[var(--success)]" value={formatNumber(summary.documents)} />
-        <SummaryCard icon={Bot} label="Linked agents" tone="text-[var(--warning)]" value={String(summary.agents)} />
-        <SummaryCard icon={Server} label="Chunks" tone="text-[var(--accent)]" value={formatNumber(summary.chunks)} />
-      </div>
+      <CompactMetrics items={[
+        { label: 'knowledge bases', tone: 'text-[var(--accent)]', value: summary.total },
+        { label: 'documents', tone: 'text-[var(--success)]', value: formatNumber(summary.documents) },
+        { label: 'linked agents', tone: 'text-[var(--warning)]', value: summary.agents },
+        { label: 'chunks', value: formatNumber(summary.chunks) },
+      ]} />
 
-      <div className="mb-4 flex flex-wrap gap-2 border-b border-[var(--border)] pb-3">
-        <TabButton active={activeView === 'library'} onClick={() => setActiveView('library')}>Library</TabButton>
-        <TabButton active={activeView === 'documents'} onClick={() => setActiveView('documents')}>Documents</TabButton>
-        <TabButton active={activeView === 'rag'} onClick={() => setActiveView('rag')}>RAG Search</TabButton>
-      </div>
+      <Card>
+        <div className="flex flex-wrap items-end gap-1 border-b border-[var(--border)] px-3 pt-2">
+          <TabButton active={activeView === 'library'} onClick={() => setActiveView('library')}>Library</TabButton>
+          <TabButton active={activeView === 'documents'} onClick={() => setActiveView('documents')}>Documents</TabButton>
+          <TabButton active={activeView === 'rag'} onClick={() => setActiveView('rag')}>RAG Search</TabButton>
+        </div>
 
-      {activeView === 'library' ? (
-        <LibraryPanel
-          knowledgeBases={knowledgeBases}
-          isError={knowledgeBasesQuery.isError}
-          isLoading={knowledgeBasesQuery.isLoading}
-          onClearFilters={() => { setQuery(''); setSource('all'); setStatus('all') }}
-          onEdit={(knowledgeBase) => { setEditingKnowledgeBase(knowledgeBase); setFormOpen(true) }}
-          onSelect={setSelectedKnowledgeBaseId}
-          query={query}
-          setQuery={setQuery}
-          setSource={setSource}
-          setStatus={setStatus}
-          source={source}
-          status={status}
-        />
-      ) : null}
+        {activeView === 'library' ? (
+          <LibraryPanel
+            knowledgeBases={knowledgeBases}
+            isError={knowledgeBasesQuery.isError}
+            isLoading={knowledgeBasesQuery.isLoading}
+            onClearFilters={() => { setQuery(''); setSource('all'); setStatus('all') }}
+            onEdit={(knowledgeBase) => { setEditingKnowledgeBase(knowledgeBase); setFormOpen(true) }}
+            onSelect={setSelectedKnowledgeBaseId}
+            query={query}
+            setQuery={setQuery}
+            setSource={setSource}
+            setStatus={setStatus}
+            source={source}
+            status={status}
+          />
+        ) : null}
 
-      {activeView === 'documents' ? <DocumentsPanel knowledgeBase={selectedKnowledgeBase} knowledgeBases={knowledgeBases} onSelectKnowledgeBase={setSelectedKnowledgeBaseId} /> : null}
-      {activeView === 'rag' ? <RagSearchPanel knowledgeBase={selectedKnowledgeBase} knowledgeBases={knowledgeBases} onSelectKnowledgeBase={setSelectedKnowledgeBaseId} /> : null}
+        {activeView === 'documents' ? <DocumentsPanel knowledgeBase={selectedKnowledgeBase} knowledgeBases={knowledgeBases} onSelectKnowledgeBase={setSelectedKnowledgeBaseId} /> : null}
+        {activeView === 'rag' ? <RagSearchPanel knowledgeBase={selectedKnowledgeBase} knowledgeBases={knowledgeBases} onSelectKnowledgeBase={setSelectedKnowledgeBaseId} /> : null}
+      </Card>
 
       <KnowledgeBaseDrawer knowledgeBase={selectedKnowledgeBase} onClose={() => setSelectedKnowledgeBaseId(null)} onEdit={(knowledgeBase) => { setEditingKnowledgeBase(knowledgeBase); setFormOpen(true) }} />
       <KnowledgeBaseFormDrawer knowledgeBase={editingKnowledgeBase} onClose={() => { setEditingKnowledgeBase(null); setFormOpen(false) }} open={formOpen} />
@@ -163,8 +166,8 @@ function LibraryPanel({
   status: StatusFilter
 }) {
   return (
-    <Card>
-      <CardHeader className="space-y-4">
+    <div>
+      <CardHeader className="space-y-3">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div>
             <h2 className="text-base font-semibold">Workspace retrieval sources</h2>
@@ -205,7 +208,7 @@ function LibraryPanel({
           </div>
         ) : null}
       </CardContent>
-    </Card>
+    </div>
   )
 }
 
@@ -242,11 +245,11 @@ function DocumentsPanel({ knowledgeBase, knowledgeBases, onSelectKnowledgeBase }
     }
   }
 
-  if (knowledgeBases.length === 0) return <Card><CardContent><EmptyState description="Create a knowledge base before adding documents." title="No knowledge bases" /></CardContent></Card>
+  if (knowledgeBases.length === 0) return <CardContent><EmptyState description="Create a knowledge base before adding documents." title="No knowledge bases" /></CardContent>
 
   return (
-    <Card>
-      <CardHeader className="space-y-4">
+    <div>
+      <CardHeader className="space-y-3">
         <div><h2 className="text-base font-semibold">Documents</h2><p className="text-sm text-[var(--muted)]">Add text or URL sources. Pending/processing documents auto-refresh every few seconds.</p></div>
         <Select onChange={(event) => onSelectKnowledgeBase(event.target.value)} value={knowledgeBase?.id ?? ''}>{knowledgeBases.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select>
       </CardHeader>
@@ -270,7 +273,7 @@ function DocumentsPanel({ knowledgeBase, knowledgeBases, onSelectKnowledgeBase }
           ))}
         </div>
       </CardContent>
-    </Card>
+    </div>
   )
 }
 
@@ -292,11 +295,11 @@ function RagSearchPanel({ knowledgeBase, knowledgeBases, onSelectKnowledgeBase }
     }
   }
 
-  if (knowledgeBases.length === 0) return <Card><CardContent><EmptyState description="Create a knowledge base before testing retrieval." title="No knowledge bases" /></CardContent></Card>
+  if (knowledgeBases.length === 0) return <CardContent><EmptyState description="Create a knowledge base before testing retrieval." title="No knowledge bases" /></CardContent>
 
   return (
-    <Card>
-      <CardHeader className="space-y-4">
+    <div>
+      <CardHeader className="space-y-3">
         <div><h2 className="text-base font-semibold">RAG search</h2><p className="text-sm text-[var(--muted)]">Inspect fused scores and per-leg ranks to understand why each chunk matched.</p></div>
         <Select onChange={(event) => { onSelectKnowledgeBase(event.target.value); setResponse(null) }} value={knowledgeBase?.id ?? ''}>{knowledgeBases.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select>
       </CardHeader>
@@ -318,7 +321,7 @@ function RagSearchPanel({ knowledgeBase, knowledgeBases, onSelectKnowledgeBase }
           {!response ? <EmptyState description="Run a query to inspect matched chunks, fused score and per-leg ranks." title="No RAG results yet" /> : null}
         </div>
       </CardContent>
-    </Card>
+    </div>
   )
 }
 
@@ -409,18 +412,12 @@ function KnowledgeBaseFormDrawer({ knowledgeBase, onClose, open }: { knowledgeBa
   )
 }
 
-type SummaryCardProps = { icon: typeof Database; label: string; tone: string; value: string }
-
-function SummaryCard({ icon: Icon, label, tone, value }: SummaryCardProps) {
-  return <Card className="pixel-surface"><CardContent className="flex items-center gap-3 p-3"><div className="flex h-9 w-9 items-center justify-center rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)]"><Icon className={`h-4 w-4 ${tone}`} /></div><div><div className="text-xl font-semibold tracking-[-0.04em]">{value}</div><div className="text-xs text-[var(--muted)]">{label}</div></div></CardContent></Card>
-}
-
 function KnowledgeBasesSkeleton() {
   return <div className="space-y-3 p-4">{Array.from({ length: 4 }).map((_, index) => <Skeleton className="h-14 w-full" key={index} />)}</div>
 }
 
 function TabButton({ active, children, onClick }: { active: boolean; children: ReactNode; onClick: () => void }) {
-  return <button className={`rounded-[var(--radius)] border px-3 py-1.5 text-sm ${active ? 'border-[var(--accent)] bg-[var(--primary-soft)] text-[var(--foreground)]' : 'border-[var(--border)] text-[var(--muted)] hover:text-[var(--foreground)]'}`} onClick={onClick} type="button">{children}</button>
+  return <button className={`relative -mb-px rounded-t-[var(--radius)] border border-b px-3 py-1.5 text-xs ${active ? 'border-[var(--border)] border-b-[var(--card)] bg-[var(--card)] text-[var(--foreground)]' : 'border-transparent text-[var(--muted)] hover:bg-[var(--primary-soft)] hover:text-[var(--foreground)]'}`} onClick={onClick} type="button">{children}</button>
 }
 
 function Field({ children, label }: { children: ReactNode; label: string }) {

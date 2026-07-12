@@ -4,9 +4,12 @@ import { z } from 'zod'
 import { Button } from '../../components/ui/button'
 import { Drawer } from '../../components/ui/drawer'
 import { Input } from '../../components/ui/input'
+import { MultiSelectChips } from '../../components/ui/multi-select-chips'
 import { Select } from '../../components/ui/select'
 import { Textarea } from '../../components/ui/textarea'
+import { useAgents } from '../agents/agents.api'
 import { usePrompts } from '../prompts/prompts.api'
+import { useTools } from '../tools/tools.api'
 import { SkillFormSchema, type PromptBinding, type PromptBindingRole, type Skill, type SkillFormValues, type SkillStatus } from './skill.schema'
 import { useCreateSkill, useUpdateSkill } from './skills.api'
 
@@ -17,7 +20,7 @@ type SkillFormDrawerProps = {
 }
 
 type FormState = {
-  agents: string
+  agents: string[]
   category: string
   description: string
   expectedContext: string
@@ -26,7 +29,7 @@ type FormState = {
   outputBehavior: string
   owner: string
   promptBindings: PromptBinding[]
-  relatedTools: string
+  relatedTools: string[]
   status: SkillStatus
   tags: string
 }
@@ -34,7 +37,7 @@ type FormState = {
 type FormErrors = Partial<Record<keyof FormState, string>>
 
 const defaultFormState: FormState = {
-  agents: '',
+  agents: [],
   category: 'Support',
   description: '',
   expectedContext: '',
@@ -43,7 +46,7 @@ const defaultFormState: FormState = {
   outputBehavior: '',
   owner: '',
   promptBindings: [],
-  relatedTools: '',
+  relatedTools: [],
   status: 'draft',
   tags: '',
 }
@@ -56,6 +59,8 @@ export function SkillFormDrawer({ onClose, open, skill }: SkillFormDrawerProps) 
   const createSkill = useCreateSkill()
   const updateSkill = useUpdateSkill()
   const promptsQuery = usePrompts({ folder: 'all', query: '', status: 'all' })
+  const agentsQuery = useAgents({ query: '' })
+  const toolsQuery = useTools({ query: '', status: 'all' })
   const prompts = promptsQuery.data ?? []
   const [promptIdToAdd, setPromptIdToAdd] = useState('')
   const [promptRoleToAdd, setPromptRoleToAdd] = useState<PromptBindingRole>('primary')
@@ -165,10 +170,20 @@ export function SkillFormDrawer({ onClose, open, skill }: SkillFormDrawerProps) 
 
         <FormSection title="Relationships">
           <Field label="Used by agents" name="agents" error={errors.agents}>
-            <Input onChange={(event) => setFormState({ ...formState, agents: event.target.value })} value={formState.agents} />
+            <MultiSelectChips
+              emptyLabel="No agents available"
+              options={(agentsQuery.data ?? []).map((agent) => ({ description: agent.model, label: agent.name, value: agent.id }))}
+              selected={formState.agents}
+              onChange={(agents) => setFormState({ ...formState, agents })}
+            />
           </Field>
           <Field label="Related tools" name="relatedTools" error={errors.relatedTools}>
-            <Input onChange={(event) => setFormState({ ...formState, relatedTools: event.target.value })} value={formState.relatedTools} />
+            <MultiSelectChips
+              emptyLabel="No tools available"
+              options={(toolsQuery.data ?? []).map((tool) => ({ description: tool.invocationType, label: tool.name, value: tool.id }))}
+              selected={formState.relatedTools}
+              onChange={(relatedTools) => setFormState({ ...formState, relatedTools })}
+            />
           </Field>
         </FormSection>
 
@@ -261,11 +276,11 @@ function Field({
   name: keyof FormState
 }) {
   return (
-    <label className="block" htmlFor={name}>
+    <div className="block" data-field={name}>
       <span className="mb-2 block text-sm font-medium text-[var(--foreground)]">{label}</span>
       {children}
       {error ? <span className="mt-2 block text-xs text-[var(--danger)]">{error}</span> : null}
-    </label>
+    </div>
   )
 }
 
@@ -275,7 +290,7 @@ function getInitialState(skill: Skill | null): FormState {
   }
 
   return {
-    agents: skill.agents.join(', '),
+    agents: skill.agents,
     category: skill.category,
     description: skill.description,
     expectedContext: skill.expectedContext,
@@ -284,7 +299,7 @@ function getInitialState(skill: Skill | null): FormState {
     outputBehavior: skill.outputBehavior,
     owner: skill.owner,
     promptBindings: skill.promptBindings,
-    relatedTools: skill.relatedTools.join(', '),
+    relatedTools: skill.relatedTools,
     status: skill.status,
     tags: skill.tags.join(', '),
   }
@@ -295,8 +310,6 @@ function parseFormState(formState: FormState):
   | { errors: FormErrors; success: false } {
   const result = SkillFormSchema.safeParse({
     ...formState,
-    agents: splitList(formState.agents),
-    relatedTools: splitList(formState.relatedTools),
     tags: splitList(formState.tags),
   })
 

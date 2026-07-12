@@ -31,16 +31,16 @@ export function Drawer({ children, onClose, open, size = 'default', title }: Dra
           'absolute flex flex-col bg-[var(--card)] shadow-2xl',
           isWorkspace
             ? 'inset-x-3 inset-y-2 rounded-[var(--radius)] border border-[var(--border)] sm:inset-x-4 sm:inset-y-3 lg:left-[19rem]'
-            : 'inset-y-0 right-0 w-full max-w-xl border-l border-[var(--border)] sm:w-[520px]',
+            : 'inset-y-0 right-0 w-full max-w-3xl border-l border-[var(--border)] sm:w-[720px]',
         )}
       >
-        <div className={cn('flex items-center justify-between border-b border-[var(--border)] px-5', isWorkspace ? 'h-12' : 'h-16')}>
-          <h2 className="text-base font-semibold tracking-[-0.02em]">{title}</h2>
+        <div className={cn('flex items-center justify-between border-b border-[var(--border)] px-4', isWorkspace ? 'h-12' : 'h-12')}>
+          <h2 className="text-sm font-semibold tracking-[-0.02em]">{title}</h2>
           <Button aria-label="Close drawer" onClick={onClose} size="sm" variant="ghost">
             <X className="h-4 w-4" />
           </Button>
         </div>
-        <div className={cn('overflow-y-auto p-5', isWorkspace ? 'sm:p-4' : null)}>{children}</div>
+        <div className={cn('overflow-y-auto p-4', isWorkspace ? 'sm:p-4' : null)}>{children}</div>
       </aside>
     </div>
   )

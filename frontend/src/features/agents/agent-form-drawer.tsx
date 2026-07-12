@@ -1,13 +1,19 @@
+import { Bot, BrainCircuit, Code2, Database, FileSearch, GitBranch, Headphones, MessagesSquare, Network, Search, ShieldCheck, Sparkles, Store, TerminalSquare, Wand2, Wrench, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { z } from 'zod'
 import { Button } from '../../components/ui/button'
 import { Drawer } from '../../components/ui/drawer'
 import { Input } from '../../components/ui/input'
+import { MultiSelectChips } from '../../components/ui/multi-select-chips'
 import { Select } from '../../components/ui/select'
 import { Textarea } from '../../components/ui/textarea'
+import { useKnowledgeBases } from '../knowledge-bases/knowledge-bases.api'
+import { useMcpServers } from '../mcp-servers/mcp-servers.api'
+import { useSkills } from '../skills/skills.api'
+import { useTools } from '../tools/tools.api'
 import { AgentFormSchema, type Agent, type AgentFormValues, type AgentRoutingMode } from './agent.schema'
-import { useCreateAgent, useUpdateAgent } from './agents.api'
+import { useAgents, useCreateAgent, useUpdateAgent } from './agents.api'
 import { useProviders } from './providers.api'
 
 type AgentFormDrawerProps = {
@@ -22,23 +28,23 @@ type FormState = {
   description: string
   enableKbPreretrieval: boolean
   icon: string
-  kbIds: string
+  kbIds: string[]
   maxSteps: string
-  mcpServerIds: string
+  mcpServerIds: string[]
   model: string
   name: string
   promptName: string
   promptVersion: string
   routingMode: AgentRoutingMode
-  skillIds: string
+  skillIds: string[]
   soulEnabled: boolean
   soulModel: string
   soulPromptName: string
   soulPromptVersion: string
   soulTemperature: string
-  subagentIds: string
+  subagentIds: string[]
   temperature: string
-  toolIds: string
+  toolIds: string[]
 }
 
 type FormErrors = Partial<Record<keyof FormState, string>>
@@ -48,24 +54,48 @@ const defaultFormState: FormState = {
   description: '',
   enableKbPreretrieval: false,
   icon: 'robot',
-  kbIds: '',
+  kbIds: [],
   maxSteps: '10',
-  mcpServerIds: '',
+  mcpServerIds: [],
   model: 'anthropic/claude-sonnet-4-5',
   name: '',
   promptName: '',
   promptVersion: '',
   routingMode: 'tool_use',
-  skillIds: '',
+  skillIds: [],
   soulEnabled: false,
   soulModel: '',
   soulPromptName: '',
   soulPromptVersion: '',
   soulTemperature: '',
-  subagentIds: '',
+  subagentIds: [],
   temperature: '',
-  toolIds: '',
+  toolIds: [],
 }
+
+const colorPresets = [
+  '#4A70A9', '#8FABD4', '#34527D', '#4FB477', '#2F9E6D', '#D6A642', '#B7791F', '#D46A6A',
+  '#B94A64', '#8B6FD6', '#6D5BD0', '#3CAEA3', '#198F8A', '#F26B38', '#C4562D', '#607D8B',
+]
+
+const iconOptions: Array<{ icon: LucideIcon; label: string; value: string }> = [
+  { icon: Bot, label: 'Robot', value: 'robot' },
+  { icon: BrainCircuit, label: 'Brain', value: 'brain' },
+  { icon: Wrench, label: 'Operator', value: 'operator' },
+  { icon: MessagesSquare, label: 'Chat', value: 'chat' },
+  { icon: ShieldCheck, label: 'Guard', value: 'guard' },
+  { icon: GitBranch, label: 'Router', value: 'router' },
+  { icon: Search, label: 'Research', value: 'research' },
+  { icon: Sparkles, label: 'Creative', value: 'creative' },
+  { icon: Code2, label: 'Code', value: 'code' },
+  { icon: Database, label: 'Data', value: 'data' },
+  { icon: FileSearch, label: 'Review', value: 'review' },
+  { icon: Headphones, label: 'Support', value: 'support' },
+  { icon: Network, label: 'Network', value: 'network' },
+  { icon: Store, label: 'Sales', value: 'sales' },
+  { icon: TerminalSquare, label: 'Terminal', value: 'terminal' },
+  { icon: Wand2, label: 'Magic', value: 'magic' },
+]
 
 export function AgentFormDrawer({ agent, mode, onClose, open }: AgentFormDrawerProps) {
   const [formState, setFormState] = useState<FormState>(() => getInitialState(agent))
@@ -73,8 +103,14 @@ export function AgentFormDrawer({ agent, mode, onClose, open }: AgentFormDrawerP
   const createAgent = useCreateAgent()
   const updateAgent = useUpdateAgent()
   const providersQuery = useProviders()
+  const skillsQuery = useSkills({ category: 'all', query: '', status: 'all' })
+  const toolsQuery = useTools({ query: '', status: 'all' })
+  const mcpServersQuery = useMcpServers({ query: '', status: 'all', transport: 'all' })
+  const knowledgeBasesQuery = useKnowledgeBases({ query: '', source: 'all', status: 'all' })
+  const agentsQuery = useAgents({ query: '' })
   const isSubmitting = createAgent.isPending || updateAgent.isPending
   const modelOptions = providersQuery.data?.flatMap((provider) => provider.models.map((model) => ({ ...model, provider }))) ?? []
+  const subagentOptions = (agentsQuery.data ?? []).filter((item) => item.id !== agent?.id)
 
   useEffect(() => {
     if (open) {
@@ -130,10 +166,10 @@ export function AgentFormDrawer({ agent, mode, onClose, open }: AgentFormDrawerP
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Icon" name="icon" error={errors.icon}>
-              <Input onChange={(event) => setFormState({ ...formState, icon: event.target.value })} value={formState.icon} />
+              <IconPicker value={formState.icon} onChange={(icon) => setFormState({ ...formState, icon })} />
             </Field>
             <Field label="Color" name="color" error={errors.color}>
-              <Input onChange={(event) => setFormState({ ...formState, color: event.target.value })} value={formState.color} />
+              <ColorPicker value={formState.color} onChange={(color) => setFormState({ ...formState, color })} />
             </Field>
           </div>
         </FormSection>
@@ -197,19 +233,36 @@ export function AgentFormDrawer({ agent, mode, onClose, open }: AgentFormDrawerP
 
         <FormSection title="Capabilities">
           <Field label="Skills" name="skillIds" error={errors.skillIds}>
-            <Input onChange={(event) => setFormState({ ...formState, skillIds: event.target.value })} value={formState.skillIds} />
+            <MultiSelectChips
+              emptyLabel="No skills available"
+              options={(skillsQuery.data ?? []).map((skill) => ({ description: skill.category, label: skill.name, value: skill.id }))}
+              selected={formState.skillIds}
+              onChange={(skillIds) => setFormState({ ...formState, skillIds })}
+            />
           </Field>
           <Field label="Tools" name="toolIds" error={errors.toolIds}>
-            <Input onChange={(event) => setFormState({ ...formState, toolIds: event.target.value })} value={formState.toolIds} />
+            <MultiSelectChips
+              emptyLabel="No tools available"
+              options={(toolsQuery.data ?? []).map((tool) => ({ description: tool.invocationType, label: tool.name, value: tool.id }))}
+              selected={formState.toolIds}
+              onChange={(toolIds) => setFormState({ ...formState, toolIds })}
+            />
           </Field>
           <Field label="MCP servers" name="mcpServerIds" error={errors.mcpServerIds}>
-            <Input
-              onChange={(event) => setFormState({ ...formState, mcpServerIds: event.target.value })}
-              value={formState.mcpServerIds}
+            <MultiSelectChips
+              emptyLabel="No MCP servers available"
+              options={(mcpServersQuery.data ?? []).map((server) => ({ description: server.transport, label: server.name, value: server.id }))}
+              selected={formState.mcpServerIds}
+              onChange={(mcpServerIds) => setFormState({ ...formState, mcpServerIds })}
             />
           </Field>
           <Field label="Knowledge bases" name="kbIds" error={errors.kbIds}>
-            <Input onChange={(event) => setFormState({ ...formState, kbIds: event.target.value })} value={formState.kbIds} />
+            <MultiSelectChips
+              emptyLabel="No knowledge bases available"
+              options={(knowledgeBasesQuery.data ?? []).map((kb) => ({ description: kb.source, label: kb.name, value: kb.id }))}
+              selected={formState.kbIds}
+              onChange={(kbIds) => setFormState({ ...formState, kbIds })}
+            />
           </Field>
           <label className="flex items-center gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)] p-3 text-sm">
             <input
@@ -220,7 +273,12 @@ export function AgentFormDrawer({ agent, mode, onClose, open }: AgentFormDrawerP
             Enable KB pre-retrieval
           </label>
           <Field label="Subagents" name="subagentIds" error={errors.subagentIds}>
-            <Input onChange={(event) => setFormState({ ...formState, subagentIds: event.target.value })} value={formState.subagentIds} />
+            <MultiSelectChips
+              emptyLabel="No other agents available"
+              options={subagentOptions.map((item) => ({ description: item.model, label: item.name, value: item.id }))}
+              selected={formState.subagentIds}
+              onChange={(subagentIds) => setFormState({ ...formState, subagentIds })}
+            />
           </Field>
         </FormSection>
 
@@ -292,6 +350,57 @@ function FormSection({ children, title }: { children: ReactNode; title: string }
   )
 }
 
+function ColorPicker({ onChange, value }: { onChange: (value: string) => void; value: string }) {
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        <input
+          aria-label="Agent color"
+          className="h-10 w-12 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] p-1"
+          onChange={(event) => onChange(event.target.value)}
+          type="color"
+          value={value}
+        />
+        <Input onChange={(event) => onChange(event.target.value)} value={value} />
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {colorPresets.map((color) => (
+          <button
+            aria-label={`Use color ${color}`}
+            className={`h-6 w-6 rounded-[var(--radius)] border ${value.toLowerCase() === color.toLowerCase() ? 'border-[var(--foreground)]' : 'border-[var(--border)]'}`}
+            key={color}
+            onClick={() => onChange(color)}
+            style={{ backgroundColor: color }}
+            type="button"
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function IconPicker({ onChange, value }: { onChange: (value: string) => void; value: string }) {
+  return (
+    <div className="grid grid-cols-8 gap-1.5 sm:grid-cols-8">
+      {iconOptions.map((option) => {
+        const Icon = option.icon
+        const selected = option.value === value
+        return (
+          <button
+            className={`flex h-8 items-center justify-center rounded-[var(--radius)] border text-[var(--muted)] transition-colors hover:bg-[var(--primary-soft)] hover:text-[var(--foreground)] ${selected ? 'border-[var(--accent)] bg-[var(--primary-active)] text-[var(--foreground)]' : 'border-[var(--border)] bg-[var(--card)]'}`}
+            key={option.value}
+            onClick={() => onChange(option.value)}
+            title={option.label}
+            type="button"
+          >
+            <Icon className="h-4 w-4" />
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 function ModelHint({ modelId, models }: { modelId: string; models: Array<{ contextWindow: number; id: string; recommendedFor: string[] }> }) {
   const model = models.find((item) => item.id === modelId)
   if (!model) return null
@@ -316,11 +425,11 @@ function Field({
   name: keyof FormState
 }) {
   return (
-    <label className="block" htmlFor={name}>
+    <div className="block" data-field={name}>
       <span className="mb-2 block text-sm font-medium text-[var(--foreground)]">{label}</span>
       {children}
       {error ? <span className="mt-2 block text-xs text-[var(--danger)]">{error}</span> : null}
-    </label>
+    </div>
   )
 }
 
@@ -334,23 +443,23 @@ function getInitialState(agent: Agent | null): FormState {
     description: agent.description,
     enableKbPreretrieval: agent.enableKbPreretrieval,
     icon: agent.icon,
-    kbIds: agent.kbIds.join(', '),
+    kbIds: agent.kbIds,
     maxSteps: String(agent.maxSteps),
-    mcpServerIds: agent.mcpServerIds.join(', '),
+    mcpServerIds: agent.mcpServerIds,
     model: agent.model,
     name: agent.name,
     promptName: agent.promptName,
     promptVersion: agent.promptVersion === null ? '' : String(agent.promptVersion),
     routingMode: agent.routingMode,
-    skillIds: agent.skillIds.join(', '),
+    skillIds: agent.skillIds,
     soulEnabled: agent.soulEnabled,
     soulModel: agent.soulModel ?? '',
     soulPromptName: agent.soulPromptName ?? '',
     soulPromptVersion: agent.soulPromptVersion === null ? '' : String(agent.soulPromptVersion),
     soulTemperature: agent.soulTemperature === null ? '' : String(agent.soulTemperature),
-    subagentIds: agent.subagentIds.join(', '),
+    subagentIds: agent.subagentIds,
     temperature: agent.temperature === null ? '' : String(agent.temperature),
-    toolIds: agent.toolIds.join(', '),
+    toolIds: agent.toolIds,
   }
 }
 
@@ -362,23 +471,23 @@ function parseFormState(formState: FormState):
     description: formState.description,
     enableKbPreretrieval: formState.enableKbPreretrieval,
     icon: formState.icon,
-    kbIds: splitList(formState.kbIds),
+    kbIds: formState.kbIds,
     maxSteps: Number(formState.maxSteps),
-    mcpServerIds: splitList(formState.mcpServerIds),
+    mcpServerIds: formState.mcpServerIds,
     model: formState.model,
     name: formState.name,
     promptName: formState.promptName,
     promptVersion: nullablePositiveNumber(formState.promptVersion),
     routingMode: formState.routingMode,
-    skillIds: splitList(formState.skillIds),
+    skillIds: formState.skillIds,
     soulEnabled: formState.soulEnabled,
     soulModel: nullableString(formState.soulModel),
     soulPromptName: nullableString(formState.soulPromptName),
     soulPromptVersion: nullablePositiveNumber(formState.soulPromptVersion),
     soulTemperature: nullableNumber(formState.soulTemperature),
-    subagentIds: splitList(formState.subagentIds),
+    subagentIds: formState.subagentIds,
     temperature: nullableNumber(formState.temperature),
-    toolIds: splitList(formState.toolIds),
+    toolIds: formState.toolIds,
   }
 
   const result = AgentFormSchema.safeParse(payload)
@@ -388,13 +497,6 @@ function parseFormState(formState: FormState):
   }
 
   return { errors: getFormErrors(result.error), success: false }
-}
-
-function splitList(value: string): string[] {
-  return value
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean)
 }
 
 function nullableString(value: string): string | null {

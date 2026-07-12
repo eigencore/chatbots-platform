@@ -5,7 +5,7 @@ export function Badge({ children, className, ...props }: HTMLAttributes<HTMLSpan
   return (
     <span
       className={cn(
-        'badge-charm inline-flex items-center rounded-[var(--radius)] border border-current px-2 py-0.5 text-xs font-medium text-[var(--accent)]',
+        'badge-charm inline-flex items-center rounded-[var(--radius)] border border-current px-1.5 py-0.5 text-[11px] font-medium leading-4 text-[var(--accent)]',
         className,
       )}
       {...props}

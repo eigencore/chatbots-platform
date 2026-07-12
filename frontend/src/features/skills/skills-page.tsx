@@ -1,8 +1,9 @@
-import { Bot, BrainCircuit, FolderKanban, Plus, Search, Tags } from 'lucide-react'
+import { Plus, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Card, CardContent, CardHeader } from '../../components/ui/card'
+import { CompactMetrics } from '../../components/ui/compact-metrics'
 import { Drawer } from '../../components/ui/drawer'
 import { EmptyState } from '../../components/ui/empty-state'
 import { Input } from '../../components/ui/input'
@@ -64,12 +65,12 @@ export function SkillsPage() {
         title="Skills"
       />
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <SummaryCard icon={BrainCircuit} label="Skills" tone="text-[var(--accent)]" value={String(summary.total)} />
-        <SummaryCard icon={FolderKanban} label="Categories" tone="text-[var(--accent)]" value={String(summary.categories)} />
-        <SummaryCard icon={Bot} label="Used by agents" tone="text-[var(--success)]" value={String(summary.agents)} />
-        <SummaryCard icon={Tags} label="Tags" tone="text-[var(--warning)]" value={String(summary.tags)} />
-      </div>
+      <CompactMetrics items={[
+        { label: 'skills', tone: 'text-[var(--accent)]', value: summary.total },
+        { label: 'categories', value: summary.categories },
+        { label: 'used by agents', tone: 'text-[var(--success)]', value: summary.agents },
+        { label: 'tags', tone: 'text-[var(--warning)]', value: summary.tags },
+      ]} />
 
       <Card>
         <CardHeader className="space-y-4">
@@ -197,29 +198,6 @@ export function SkillsPage() {
         skill={editingSkill}
       />
     </div>
-  )
-}
-
-type SummaryCardProps = {
-  icon: typeof BrainCircuit
-  label: string
-  tone: string
-  value: string
-}
-
-function SummaryCard({ icon: Icon, label, tone, value }: SummaryCardProps) {
-  return (
-    <Card className="pixel-surface">
-      <CardContent className="flex items-center gap-3 p-3">
-        <div className="flex h-9 w-9 items-center justify-center rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)]">
-          <Icon className={`h-4 w-4 ${tone}`} />
-        </div>
-        <div>
-          <div className="text-xl font-semibold tracking-[-0.04em]">{value}</div>
-          <div className="text-xs text-[var(--muted)]">{label}</div>
-        </div>
-      </CardContent>
-    </Card>
   )
 }
 

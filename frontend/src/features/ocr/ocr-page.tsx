@@ -1,8 +1,9 @@
-import { AlertTriangle, Clock, FileScan, Flag, Plus, ScanText } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { AlertTriangle, Plus } from 'lucide-react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
-import { Card, CardContent, CardHeader } from '../../components/ui/card'
+import { Card, CardContent } from '../../components/ui/card'
+import { CompactMetrics } from '../../components/ui/compact-metrics'
 import { EmptyState } from '../../components/ui/empty-state'
 import { Input } from '../../components/ui/input'
 import { Select } from '../../components/ui/select'
@@ -25,6 +26,7 @@ const runStatusClassName: Record<OcrRunStatus, string> = {
 }
 
 export function OcrPage() {
+  const [activeView, setActiveView] = useState<'builder' | 'runs' | 'resources'>('builder')
   const [fields, setFields] = useState<OcrBuilderField[]>([
     { description: 'Total amount shown on the document.', name: 'amount', required: true, type: 'number' },
     { description: 'ISO date when the document was issued.', name: 'issued_date', required: false, type: 'date' },
@@ -47,112 +49,77 @@ export function OcrPage() {
         title="OCR"
       />
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <SummaryCard icon={ScanText} label="Extractors" tone="text-[var(--accent)]" value={String(extractorsQuery.data?.length ?? 0)} />
-        <SummaryCard icon={FileScan} label="Runs" tone="text-[var(--success)]" value={String(runs.length)} />
-        <SummaryCard icon={Clock} label="Avg latency" tone="text-[var(--warning)]" value={summary.averageLatencyMs === null ? '-' : `${summary.averageLatencyMs}ms`} />
-        <SummaryCard icon={Flag} label="Needs review" tone="text-[var(--danger)]" value={String(summary.needsReview)} />
-      </div>
+      <CompactMetrics items={[
+        { label: 'extractors', tone: 'text-[var(--accent)]', value: extractorsQuery.data?.length ?? 0 },
+        { label: 'runs', tone: 'text-[var(--success)]', value: runs.length },
+        { label: 'avg latency', tone: 'text-[var(--warning)]', value: summary.averageLatencyMs === null ? '-' : `${summary.averageLatencyMs}ms` },
+        { label: 'needs review', tone: 'text-[var(--danger)]', value: summary.needsReview },
+      ]} />
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(380px,0.9fr)]">
-        <Card>
-          <CardHeader>
-            <h2 className="text-base font-semibold">Extractor builder</h2>
-            <p className="text-sm text-[var(--muted)]">Fields compile to the structured-output JSON Schema passed to the multimodal model.</p>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {fields.map((field, index) => (
-              <div className="grid gap-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)] p-3 lg:grid-cols-[1fr_130px_110px]" key={`${field.name}-${index}`}>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Input onChange={(event) => updateField(fields, setFields, index, { name: event.target.value })} placeholder="field_name" value={field.name} />
-                  <Input onChange={(event) => updateField(fields, setFields, index, { description: event.target.value })} placeholder="Description" value={field.description} />
-                </div>
-                <Select onChange={(event) => updateField(fields, setFields, index, { type: event.target.value as OcrFieldType })} value={field.type}>
-                  {fieldTypeOptions.map((type) => <option key={type} value={type}>{type}</option>)}
-                </Select>
-                <label className="flex items-center gap-2 text-sm text-[var(--muted)]">
-                  <input checked={field.required} onChange={(event) => updateField(fields, setFields, index, { required: event.target.checked })} type="checkbox" />
-                  Required
-                </label>
+      <Card>
+        <div className="flex flex-wrap items-end gap-1 border-b border-[var(--border)] px-3 pt-2">
+          <TabButton active={activeView === 'builder'} onClick={() => setActiveView('builder')}>Builder</TabButton>
+          <TabButton active={activeView === 'runs'} onClick={() => setActiveView('runs')}>Runs</TabButton>
+          <TabButton active={activeView === 'resources'} onClick={() => setActiveView('resources')}>Resources</TabButton>
+        </div>
+
+        {activeView === 'builder' ? (
+          <CardContent className="grid gap-3 xl:grid-cols-[minmax(0,1.05fr)_minmax(360px,0.95fr)]">
+            <section>
+              <SectionHeader description="Fields compile to the structured-output JSON Schema." title="Extractor builder" />
+              <div className="space-y-2">
+                {fields.map((field, index) => (
+                  <div className="grid gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)] p-2 lg:grid-cols-[1fr_120px_92px]" key={`${field.name}-${index}`}>
+                    <div className="grid gap-2 sm:grid-cols-[160px_1fr]">
+                      <Input onChange={(event) => updateField(fields, setFields, index, { name: event.target.value })} placeholder="field_name" value={field.name} />
+                      <Input onChange={(event) => updateField(fields, setFields, index, { description: event.target.value })} placeholder="Description" value={field.description} />
+                    </div>
+                    <Select onChange={(event) => updateField(fields, setFields, index, { type: event.target.value as OcrFieldType })} value={field.type}>{fieldTypeOptions.map((type) => <option key={type} value={type}>{type}</option>)}</Select>
+                    <label className="flex items-center gap-2 text-xs text-[var(--muted)]"><input checked={field.required} onChange={(event) => updateField(fields, setFields, index, { required: event.target.checked })} type="checkbox" />Required</label>
+                  </div>
+                ))}
               </div>
-            ))}
-            <Button onClick={() => setFields([...fields, { description: '', name: '', required: false, type: 'string' }])} type="button" variant="secondary">Add field</Button>
+              <Button className="mt-2" onClick={() => setFields([...fields, { description: '', name: '', required: false, type: 'string' }])} type="button" variant="secondary">Add field</Button>
+            </section>
+            <section>
+              <SectionHeader description="Preview for the `outputSchemaJson` contract." title="JSON Schema preview" />
+              <pre className="max-h-[26rem] overflow-auto rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)] p-3 font-mono text-[11px] leading-5 text-[var(--muted)]">{JSON.stringify(schemaPreview, null, 2)}</pre>
+            </section>
           </CardContent>
-        </Card>
+        ) : null}
 
-        <Card>
-          <CardHeader>
-            <h2 className="text-base font-semibold">JSON Schema preview</h2>
-            <p className="text-sm text-[var(--muted)]">Preview for the documented `outputSchemaJson` contract.</p>
-          </CardHeader>
-          <CardContent>
-            <pre className="max-h-[28rem] overflow-auto rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)] p-4 font-mono text-xs leading-5 text-[var(--muted)]">
-              {JSON.stringify(schemaPreview, null, 2)}
-            </pre>
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="mt-4 grid gap-4 xl:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <h2 className="text-base font-semibold">Taxonomy trigger classes</h2>
-            <p className="text-sm text-[var(--muted)]">Real `GET /api/v1/ocr/taxonomy-classes`; selected IDs become binding trigger classes.</p>
-          </CardHeader>
-          <CardContent className="grid gap-3">
-            {(taxonomyQuery.data ?? []).map((item) => {
-              const selected = selectedClassIds.includes(item.id)
-              return (
-                <button className={`rounded-[var(--radius)] border p-3 text-left ${selected ? 'border-[var(--accent)] bg-[var(--primary-soft)]' : 'border-[var(--border)] bg-[var(--background)]'}`} key={item.id} onClick={() => setSelectedClassIds(toggleItem(selectedClassIds, item.id))} type="button">
-                  <div className="flex items-center justify-between gap-3"><span className="font-medium">{item.name}</span><Badge>{item.slug}</Badge></div>
-                  <p className="mt-2 text-sm text-[var(--muted)]">{item.description}</p>
-                </button>
-              )
-            })}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <h2 className="text-base font-semibold">Runs</h2>
-            <p className="text-sm text-[var(--muted)]">Real `GET /api/v1/ocr/runs`; worker processing is asynchronous.</p>
-          </CardHeader>
+        {activeView === 'runs' ? (
           <CardContent className="p-0">
+            <div className="border-b border-[var(--border)] p-3"><SectionHeader description="Worker processing is asynchronous." title="Runs" /></div>
             <QueryState isError={runsQuery.isError} isLoading={runsQuery.isLoading} error={runsQuery.error} label="OCR runs" />
             {runs.length === 0 && !runsQuery.isLoading && !runsQuery.isError ? <div className="p-4"><EmptyState description="No OCR runs have been queued for this workspace." title="No runs yet" /></div> : null}
             {runs.length > 0 ? <RunsTable runs={runs} /> : null}
           </CardContent>
-        </Card>
-      </div>
+        ) : null}
 
-      <Card className="mt-4">
-        <CardHeader>
-          <h2 className="text-base font-semibold">Extractors and bindings</h2>
-          <p className="text-sm text-[var(--muted)]">Real list endpoints from the current contract.</p>
-        </CardHeader>
-        <CardContent className="grid gap-4 xl:grid-cols-2">
-          <div>
-            <h3 className="mb-3 text-sm font-semibold">Extractors</h3>
-            <QueryState isError={extractorsQuery.isError} isLoading={extractorsQuery.isLoading} error={extractorsQuery.error} label="OCR extractors" />
-            {(extractorsQuery.data ?? []).map((extractor) => (
-              <div className="mb-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)] p-3" key={extractor.id}>
-                <div className="flex items-center justify-between gap-3"><span className="font-medium">{extractor.name}</span><Badge>{extractor.latestVersion.provider}</Badge></div>
-                <p className="mt-2 text-sm text-[var(--muted)]">{extractor.description}</p>
+        {activeView === 'resources' ? (
+          <CardContent className="grid gap-3 xl:grid-cols-3">
+            <section>
+              <SectionHeader description="Selected IDs become binding trigger classes." title="Taxonomy" />
+              <div className="grid gap-2">
+                {(taxonomyQuery.data ?? []).map((item) => {
+                  const selected = selectedClassIds.includes(item.id)
+                  return <button className={`rounded-[var(--radius)] border p-2 text-left ${selected ? 'border-[var(--accent)] bg-[var(--primary-soft)]' : 'border-[var(--border)] bg-[var(--background)]'}`} key={item.id} onClick={() => setSelectedClassIds(toggleItem(selectedClassIds, item.id))} type="button"><div className="flex items-center justify-between gap-2"><span className="text-sm font-medium">{item.name}</span><Badge>{item.slug}</Badge></div><p className="mt-1 text-xs text-[var(--muted)]">{item.description}</p></button>
+                })}
               </div>
-            ))}
-          </div>
-          <div>
-            <h3 className="mb-3 text-sm font-semibold">Bindings</h3>
-            <QueryState isError={bindingsQuery.isError} isLoading={bindingsQuery.isLoading} error={bindingsQuery.error} label="OCR bindings" />
-            {(bindingsQuery.data ?? []).map((binding) => (
-              <div className="mb-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)] p-3" key={binding.id}>
-                <div className="flex items-center justify-between gap-3"><span className="font-medium">{binding.name}</span><Badge>{binding.trigger}</Badge></div>
-                <p className="mt-2 text-sm text-[var(--muted)]">{binding.consumerType}: {binding.consumerName}</p>
-                <div className="mt-2 flex flex-wrap gap-1.5">{binding.triggerClassIds.map((classId) => <Badge key={classId}>{classId}</Badge>)}</div>
-              </div>
-            ))}
-          </div>
-        </CardContent>
+            </section>
+            <section>
+              <SectionHeader description="Current extractor definitions." title="Extractors" />
+              <QueryState isError={extractorsQuery.isError} isLoading={extractorsQuery.isLoading} error={extractorsQuery.error} label="OCR extractors" />
+              {(extractorsQuery.data ?? []).map((extractor) => <ResourceItem key={extractor.id} title={extractor.name} badge={extractor.latestVersion.provider} description={extractor.description} />)}
+            </section>
+            <section>
+              <SectionHeader description="Consumers attached to extractors." title="Bindings" />
+              <QueryState isError={bindingsQuery.isError} isLoading={bindingsQuery.isLoading} error={bindingsQuery.error} label="OCR bindings" />
+              {(bindingsQuery.data ?? []).map((binding) => <ResourceItem key={binding.id} title={binding.name} badge={binding.trigger} description={`${binding.consumerType}: ${binding.consumerName}`} tags={binding.triggerClassIds} />)}
+            </section>
+          </CardContent>
+        ) : null}
       </Card>
     </div>
   )
@@ -180,8 +147,22 @@ function RunsTable({ runs }: { runs: OcrRunApi[] }) {
   )
 }
 
-function SummaryCard({ icon: Icon, label, tone, value }: { icon: typeof ScanText; label: string; tone: string; value: string }) {
-  return <Card className="pixel-surface"><CardContent className="flex items-center gap-3 p-3"><div className="flex h-9 w-9 items-center justify-center rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)]"><Icon className={`h-4 w-4 ${tone}`} /></div><div><div className="text-xl font-semibold tracking-[-0.04em]">{value}</div><div className="text-xs text-[var(--muted)]">{label}</div></div></CardContent></Card>
+function TabButton({ active, children, onClick }: { active: boolean; children: ReactNode; onClick: () => void }) {
+  return <button className={`relative -mb-px rounded-t-[var(--radius)] border border-b px-3 py-1.5 text-xs ${active ? 'border-[var(--border)] border-b-[var(--card)] bg-[var(--card)] text-[var(--foreground)]' : 'border-transparent text-[var(--muted)] hover:bg-[var(--primary-soft)] hover:text-[var(--foreground)]'}`} onClick={onClick} type="button">{children}</button>
+}
+
+function SectionHeader({ description, title }: { description: string; title: string }) {
+  return <div className="mb-2"><h2 className="text-sm font-semibold">{title}</h2><p className="mt-0.5 text-xs text-[var(--muted)]">{description}</p></div>
+}
+
+function ResourceItem({ badge, description, tags = [], title }: { badge: string; description: string; tags?: string[]; title: string }) {
+  return (
+    <div className="mb-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)] p-2">
+      <div className="flex items-center justify-between gap-2"><span className="text-sm font-medium">{title}</span><Badge>{badge}</Badge></div>
+      <p className="mt-1 text-xs text-[var(--muted)]">{description}</p>
+      {tags.length > 0 ? <div className="mt-2 flex flex-wrap gap-1.5">{tags.map((tag) => <Badge key={tag}>{tag}</Badge>)}</div> : null}
+    </div>
+  )
 }
 
 function buildJsonSchema(fields: OcrBuilderField[]) {

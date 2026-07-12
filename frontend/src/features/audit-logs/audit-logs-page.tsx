@@ -1,9 +1,10 @@
-import { Download, FileClock, RefreshCw, Search, ShieldAlert, ShieldCheck, UserRound } from 'lucide-react'
+import { Download, RefreshCw, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Card, CardContent, CardHeader } from '../../components/ui/card'
+import { CompactMetrics } from '../../components/ui/compact-metrics'
 import { Drawer } from '../../components/ui/drawer'
 import { EmptyState } from '../../components/ui/empty-state'
 import { Input } from '../../components/ui/input'
@@ -80,12 +81,12 @@ export function AuditLogsPage() {
         title="Audit Logs"
       />
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <SummaryCard icon={FileClock} label="Events" tone="text-[var(--accent)]" value={String(summary.total)} />
-        <SummaryCard icon={ShieldAlert} label="Critical" tone="text-[var(--danger)]" value={String(summary.critical)} />
-        <SummaryCard icon={ShieldCheck} label="Warnings" tone="text-[var(--warning)]" value={String(summary.warning)} />
-        <SummaryCard icon={UserRound} label="Actors" tone="text-[var(--success)]" value={String(summary.actors)} />
-      </div>
+      <CompactMetrics items={[
+        { label: 'events', tone: 'text-[var(--accent)]', value: summary.total },
+        { label: 'critical', tone: 'text-[var(--danger)]', value: summary.critical },
+        { label: 'warnings', tone: 'text-[var(--warning)]', value: summary.warning },
+        { label: 'actors', tone: 'text-[var(--success)]', value: summary.actors },
+      ]} />
 
       <Card>
         <CardHeader className="space-y-4">
@@ -96,7 +97,7 @@ export function AuditLogsPage() {
             </div>
             <Badge>{logs.length} visible</Badge>
           </div>
-          <div className="grid gap-3 xl:grid-cols-[1fr_160px_180px_170px]">
+          <div className="grid gap-2 lg:grid-cols-[minmax(260px,1fr)_130px_160px_140px]">
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
               <Input className="pl-9" onChange={(event) => setQuery(event.target.value)} placeholder="Search actors, resources, request ids, payload..." value={query} />
@@ -159,12 +160,6 @@ export function AuditLogsPage() {
       <AuditDrawer log={selectedLog} onClose={() => setSelectedLogId(null)} />
     </div>
   )
-}
-
-type SummaryCardProps = { icon: typeof FileClock; label: string; tone: string; value: string }
-
-function SummaryCard({ icon: Icon, label, tone, value }: SummaryCardProps) {
-  return <Card className="pixel-surface"><CardContent className="flex items-center gap-3 p-3"><div className="flex h-9 w-9 items-center justify-center rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)]"><Icon className={`h-4 w-4 ${tone}`} /></div><div><div className="text-xl font-semibold tracking-[-0.04em]">{value}</div><div className="text-xs text-[var(--muted)]">{label}</div></div></CardContent></Card>
 }
 
 function AuditSkeleton() {

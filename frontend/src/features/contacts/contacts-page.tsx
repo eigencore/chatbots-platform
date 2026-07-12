@@ -1,9 +1,10 @@
-import { MessageSquareText, Plus, Search, ShieldCheck, Tags, Users } from 'lucide-react'
+import { Plus, Search } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Card, CardContent, CardHeader } from '../../components/ui/card'
+import { CompactMetrics } from '../../components/ui/compact-metrics'
 import { Drawer } from '../../components/ui/drawer'
 import { EmptyState } from '../../components/ui/empty-state'
 import { Input } from '../../components/ui/input'
@@ -68,12 +69,12 @@ export function ContactsPage() {
         title="Contacts"
       />
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <SummaryCard icon={Users} label="Contacts" tone="text-[var(--accent)]" value={String(summary.total)} />
-        <SummaryCard icon={MessageSquareText} label="Conversations" tone="text-[var(--success)]" value={String(summary.conversations)} />
-        <SummaryCard icon={ShieldCheck} label="Consent granted" tone="text-[var(--warning)]" value={String(summary.consentGranted)} />
-        <SummaryCard icon={Tags} label="Segments" tone="text-[var(--accent)]" value={String(summary.segments)} />
-      </div>
+      <CompactMetrics items={[
+        { label: 'contacts', tone: 'text-[var(--accent)]', value: summary.total },
+        { label: 'conversations', tone: 'text-[var(--success)]', value: summary.conversations },
+        { label: 'consent granted', tone: 'text-[var(--warning)]', value: summary.consentGranted },
+        { label: 'segments', value: summary.segments },
+      ]} />
 
       <Card>
         <CardHeader className="space-y-4">
@@ -154,12 +155,6 @@ export function ContactsPage() {
       <ContactFormDrawer contact={editingContact} onClose={() => { setEditingContact(null); setFormOpen(false) }} open={formOpen} />
     </div>
   )
-}
-
-type SummaryCardProps = { icon: typeof Users; label: string; tone: string; value: string }
-
-function SummaryCard({ icon: Icon, label, tone, value }: SummaryCardProps) {
-  return <Card className="pixel-surface"><CardContent className="flex items-center gap-3 p-3"><div className="flex h-9 w-9 items-center justify-center rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)]"><Icon className={`h-4 w-4 ${tone}`} /></div><div><div className="text-xl font-semibold tracking-[-0.04em]">{value}</div><div className="text-xs text-[var(--muted)]">{label}</div></div></CardContent></Card>
 }
 
 function ContactsSkeleton() {

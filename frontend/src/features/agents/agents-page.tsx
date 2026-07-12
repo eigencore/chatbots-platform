@@ -1,9 +1,10 @@
-import { Bot, BrainCircuit, GitBranch, Plus, Search, Wrench } from 'lucide-react'
+import { Bot, BrainCircuit, Code2, Database, FileSearch, GitBranch, Headphones, MessagesSquare, Network, Plus, Search, ShieldCheck, Sparkles, Store, TerminalSquare, Wand2, Wrench, type LucideIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Card, CardContent, CardHeader } from '../../components/ui/card'
+import { CompactMetrics } from '../../components/ui/compact-metrics'
 import { Drawer } from '../../components/ui/drawer'
 import { EmptyState } from '../../components/ui/empty-state'
 import { Input } from '../../components/ui/input'
@@ -14,6 +15,25 @@ import { PageHeader } from '../shared/page-header'
 import { AgentFormDrawer } from './agent-form-drawer'
 import type { Agent } from './agent.schema'
 import { useAgent, useAgents, useDeleteAgent } from './agents.api'
+
+const agentIconMap: Record<string, LucideIcon> = {
+  brain: BrainCircuit,
+  chat: MessagesSquare,
+  code: Code2,
+  creative: Sparkles,
+  data: Database,
+  guard: ShieldCheck,
+  magic: Wand2,
+  network: Network,
+  operator: Wrench,
+  research: Search,
+  review: FileSearch,
+  robot: Bot,
+  router: GitBranch,
+  sales: Store,
+  support: Headphones,
+  terminal: TerminalSquare,
+}
 
 export function AgentsPage() {
   const [query, setQuery] = useState('')
@@ -40,12 +60,12 @@ export function AgentsPage() {
         title="Agents"
       />
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <SummaryCard icon={Bot} label="Agents" tone="text-[var(--accent)]" value={String(summary.total)} />
-        <SummaryCard icon={BrainCircuit} label="Skills linked" tone="text-[var(--success)]" value={String(summary.skills)} />
-        <SummaryCard icon={Wrench} label="Tools linked" tone="text-[var(--warning)]" value={String(summary.tools)} />
-        <SummaryCard icon={GitBranch} label="Subagents" tone="text-[var(--accent)]" value={String(summary.subagents)} />
-      </div>
+      <CompactMetrics items={[
+        { label: 'agents', tone: 'text-[var(--accent)]', value: summary.total },
+        { label: 'skills linked', tone: 'text-[var(--success)]', value: summary.skills },
+        { label: 'tools linked', tone: 'text-[var(--warning)]', value: summary.tools },
+        { label: 'subagents', value: summary.subagents },
+      ]} />
 
       <Card>
         <CardHeader className="space-y-4">
@@ -110,7 +130,7 @@ export function AgentsPage() {
                             className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius)] text-xs font-semibold text-white"
                             style={{ backgroundColor: agent.color }}
                           >
-                            {agent.icon.slice(0, 2).toUpperCase()}
+                            <AgentIcon name={agent.icon} />
                           </div>
                           <div>
                             <div className="font-medium text-[var(--foreground)]">{agent.name}</div>
@@ -191,29 +211,6 @@ export function AgentsPage() {
   )
 }
 
-type SummaryCardProps = {
-  icon: typeof Bot
-  label: string
-  tone: string
-  value: string
-}
-
-function SummaryCard({ icon: Icon, label, tone, value }: SummaryCardProps) {
-  return (
-    <Card className="pixel-surface">
-      <CardContent className="flex items-center gap-3 p-3">
-        <div className="flex h-9 w-9 items-center justify-center rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)]">
-          <Icon className={`h-4 w-4 ${tone}`} />
-        </div>
-        <div>
-          <div className="text-xl font-semibold tracking-[-0.04em]">{value}</div>
-          <div className="text-xs text-[var(--muted)]">{label}</div>
-        </div>
-      </CardContent>
-    </Card>
-  )
-}
-
 function AgentsSkeleton() {
   return (
     <div className="space-y-3 p-4">
@@ -222,6 +219,11 @@ function AgentsSkeleton() {
       ))}
     </div>
   )
+}
+
+function AgentIcon({ name }: { name: string }) {
+  const Icon = agentIconMap[name] ?? Bot
+  return <Icon className="h-4 w-4" />
 }
 
 function AgentDrawer({ agent, onClose, onEdit }: { agent: Agent | null; onClose: () => void; onEdit: (agent: Agent) => void }) {

@@ -18,6 +18,7 @@ export function AppShell() {
   const { orgSlug, workspaceSlug } = useParams({ from: '/dashboard/$orgSlug/$workspaceSlug' })
   const navigate = useNavigate()
   const { currentOrg, currentRole, currentWorkspace, isAdmin, isAuthenticated, isLoading, me, user } = useAuth()
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false)
   const workspaceMenuRef = useRef<HTMLDivElement>(null)
@@ -55,7 +56,7 @@ export function AppShell() {
 
   return (
     <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-      <Sidebar currentOrg={currentOrg} currentWorkspace={currentWorkspace} isAdmin={isAdmin} userName={user.name} userEmail={user.email} />
+      <Sidebar collapsed={sidebarCollapsed} currentOrg={currentOrg} currentWorkspace={currentWorkspace} isAdmin={isAdmin} userName={user.name} userEmail={user.email} />
       {mobileNavOpen ? (
         <div className="fixed inset-0 z-40 lg:hidden">
           <button
@@ -66,6 +67,7 @@ export function AppShell() {
           />
           <Sidebar
             className="z-50 block shadow-2xl"
+            collapsed={false}
             currentOrg={currentOrg}
             currentWorkspace={currentWorkspace}
             isAdmin={isAdmin}
@@ -76,11 +78,14 @@ export function AppShell() {
         </div>
       ) : null}
 
-      <div className="lg:pl-56">
-        <header className="sticky top-0 z-10 flex h-16 items-center justify-between border-b border-[var(--border)] bg-[var(--background)]/95 px-4 backdrop-blur sm:px-6">
+      <div className={sidebarCollapsed ? 'lg:pl-14' : 'lg:pl-52'}>
+        <header className="sticky top-0 z-10 flex h-12 items-center justify-between border-b border-[var(--border)] bg-[var(--background)]/95 px-3 backdrop-blur sm:px-4">
           <div className="flex items-center gap-3">
             <Button className="lg:hidden" onClick={() => setMobileNavOpen(true)} size="sm" variant="ghost">
               <PanelLeft className="h-4 w-4" />
+            </Button>
+            <Button className="hidden lg:inline-flex" onClick={() => setSidebarCollapsed((collapsed) => !collapsed)} size="sm" variant="ghost" aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
+              <PanelLeft className={`h-4 w-4 transition-transform ${sidebarCollapsed ? 'rotate-180' : ''}`} />
             </Button>
             <div className="relative" ref={workspaceMenuRef}>
               <button
@@ -89,7 +94,7 @@ export function AppShell() {
                 type="button"
               >
                 <div>
-                  <div className="text-sm font-medium text-[var(--foreground)]">{workspaceSlug}</div>
+                  <div className="text-xs font-medium text-[var(--foreground)]">{workspaceSlug}</div>
                   <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--muted)]">{orgSlug}</div>
                 </div>
                 <ChevronDown className={`h-4 w-4 text-[var(--muted)] transition-transform ${workspaceMenuOpen ? 'rotate-180' : ''}`} />
@@ -110,7 +115,7 @@ export function AppShell() {
             <ThemeToggle />
           </div>
         </header>
-        <main className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+        <main className="mx-auto w-full max-w-7xl px-3 py-3 sm:px-4 lg:px-5">
           <Outlet />
         </main>
       </div>
@@ -120,6 +125,7 @@ export function AppShell() {
 
 type SidebarProps = {
   className?: string
+  collapsed?: boolean
   currentOrg: OrgMembership
   currentWorkspace: Workspace
   isAdmin: boolean
@@ -128,7 +134,7 @@ type SidebarProps = {
   userName: string
 }
 
-function Sidebar({ className = 'hidden lg:block', currentOrg, currentWorkspace, isAdmin, onNavigate, userEmail, userName }: SidebarProps) {
+function Sidebar({ className = 'hidden lg:block', collapsed = false, currentOrg, currentWorkspace, isAdmin, onNavigate, userEmail, userName }: SidebarProps) {
   const [accountOpen, setAccountOpen] = useState(false)
   const accountMenuRef = useRef<HTMLDivElement>(null)
   const navItems = navGroups.map((group) => ({
@@ -150,14 +156,15 @@ function Sidebar({ className = 'hidden lg:block', currentOrg, currentWorkspace, 
   }, [accountOpen])
 
   return (
-    <aside className={`fixed inset-y-0 left-0 w-56 border-r border-[var(--border)] bg-[var(--card)] ${className}`}>
-      <div className="flex h-14 items-center border-b border-[var(--border)] px-4">
-        <EigenCoreMark showWordmark />
+    <aside className={`fixed inset-y-0 left-0 bg-[var(--card)] ${collapsed ? 'w-14' : 'w-52'} ${className}`}>
+      <div className="pointer-events-none absolute bottom-0 right-0 top-0 z-0 w-px bg-[var(--border)]" />
+      <div className={`flex h-12 items-center border-b border-[var(--border)] ${collapsed ? 'justify-center px-1.5' : 'px-3'}`}>
+        <EigenCoreMark showWordmark={!collapsed} />
       </div>
-      <div className="absolute bottom-20 top-14 left-0 right-0 space-y-4 overflow-y-auto px-2.5 py-4">
+      <div className={`absolute bottom-16 top-12 left-0 right-0 space-y-3 overflow-y-auto py-3 ${collapsed ? 'px-1.5' : 'pl-2 pr-0'}`}>
         {navItems.map((group) => (
           <nav key={group.label} aria-label={group.label} className="space-y-0.5">
-            <div className="px-2 pb-1 font-mono text-[9px] uppercase tracking-[0.18em] text-[var(--muted-foreground)]">
+              <div className={`px-2 pb-1 font-mono text-[9px] uppercase tracking-[0.16em] text-[var(--muted-foreground)] ${collapsed ? 'sr-only' : ''}`}>
               {group.label}
             </div>
             {group.items.map((item) => {
@@ -166,37 +173,39 @@ function Sidebar({ className = 'hidden lg:block', currentOrg, currentWorkspace, 
                 <Link
                   activeProps={{
                     className:
-                      'border-[var(--accent)] bg-[var(--primary-active)] text-[var(--foreground)] shadow-[inset_3px_0_0_var(--accent)]',
+                      collapsed
+                        ? '!border-[var(--accent)] bg-[var(--background)] text-[var(--foreground)] ring-1 ring-[var(--accent)]/35 [&>svg]:text-[var(--accent)]'
+                        : 'relative z-10 !-mr-px rounded-r-none border-y border-l border-r-0 border-y-[var(--border)] border-l-[var(--border-strong)] bg-[var(--background)] text-[var(--foreground)] shadow-[inset_3px_0_0_var(--accent)] after:absolute after:-right-px after:bottom-[-1px] after:top-[-1px] after:w-px after:bg-[var(--background)]',
                   }}
-                  className="flex items-center gap-2.5 rounded-[var(--radius)] border border-transparent px-2.5 py-1.5 text-sm text-[var(--muted)] hover:bg-[var(--primary-soft)] hover:text-[var(--foreground)]"
+                  className={`flex w-full items-center rounded-[var(--radius)] border border-transparent py-1.5 text-[13px] text-[var(--muted)] hover:bg-[var(--primary-soft)] hover:text-[var(--foreground)] ${collapsed ? 'justify-center px-1.5' : 'mr-2 gap-2 px-2'}`}
                   key={item.path}
                   onClick={onNavigate}
                   params={{ orgSlug: currentOrg.slug, workspaceSlug: currentWorkspace.id }}
                   to={item.to}
                 >
                   <Icon className="h-3.5 w-3.5" />
-                  {item.label}
+                  {collapsed ? <span className="sr-only">{item.label}</span> : item.label}
                 </Link>
               )
             })}
           </nav>
         ))}
       </div>
-      <div className="absolute bottom-0 left-0 right-0 border-t border-[var(--border)] bg-[var(--card)] p-2" ref={accountMenuRef}>
-        {accountOpen ? <AccountPanel currentOrg={currentOrg} currentWorkspace={currentWorkspace} isAdmin={isAdmin} userEmail={userEmail} userName={userName} /> : null}
+      <div className="absolute bottom-0 left-0 right-0 border-t border-[var(--border)] bg-[var(--card)] p-1.5" ref={accountMenuRef}>
+        {accountOpen ? <AccountPanel collapsed={collapsed} currentOrg={currentOrg} currentWorkspace={currentWorkspace} isAdmin={isAdmin} userEmail={userEmail} userName={userName} /> : null}
         <button
-          className="flex w-full items-center gap-2.5 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)] p-2 text-left hover:bg-[var(--primary-soft)]"
+          className={`flex w-full items-center rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)] p-1.5 text-left hover:bg-[var(--primary-soft)] ${collapsed ? 'justify-center' : 'gap-2'}`}
           onClick={() => setAccountOpen((open) => !open)}
           type="button"
         >
-          <div className="flex h-8 w-8 items-center justify-center rounded-[var(--radius)] bg-[var(--primary-soft)] text-xs font-semibold text-[var(--accent)]">
+          <div className="flex h-7 w-7 items-center justify-center rounded-[var(--radius)] bg-[var(--primary-soft)] text-[11px] font-semibold text-[var(--accent)]">
               {getInitials(userName)}
           </div>
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-medium leading-5 text-[var(--foreground)]">{userName}</div>
+          <div className={`min-w-0 flex-1 ${collapsed ? 'sr-only' : ''}`}>
+            <div className="truncate text-xs font-medium leading-4 text-[var(--foreground)]">{userName}</div>
             <div className="truncate text-xs text-[var(--muted)]">{currentOrg.role}</div>
           </div>
-          <ChevronDown className={`h-3.5 w-3.5 text-[var(--muted)] transition-transform ${accountOpen ? 'rotate-180' : ''}`} />
+          {collapsed ? null : <ChevronDown className={`h-3.5 w-3.5 text-[var(--muted)] transition-transform ${accountOpen ? 'rotate-180' : ''}`} />}
         </button>
       </div>
     </aside>
@@ -262,7 +271,7 @@ function WorkspaceSwitcherPanel({ currentOrg, currentWorkspace, isAdmin, onClose
   )
 }
 
-function AccountPanel({ currentOrg, currentWorkspace, isAdmin, userEmail, userName }: { currentOrg: OrgMembership; currentWorkspace: Workspace; isAdmin: boolean; userEmail: string; userName: string }) {
+function AccountPanel({ collapsed, currentOrg, currentWorkspace, isAdmin, userEmail, userName }: { collapsed: boolean; currentOrg: OrgMembership; currentWorkspace: Workspace; isAdmin: boolean; userEmail: string; userName: string }) {
   const navigate = useNavigate()
   const logout = useLogout()
 
@@ -285,7 +294,7 @@ function AccountPanel({ currentOrg, currentWorkspace, isAdmin, userEmail, userNa
   }
 
   return (
-    <div className="absolute bottom-[calc(100%+0.5rem)] left-2 right-2 z-20 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] p-1.5 shadow-2xl">
+    <div className={`absolute bottom-[calc(100%+0.5rem)] z-20 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] p-1.5 shadow-2xl ${collapsed ? 'left-1 w-64' : 'left-2 right-2'}`}>
       <div className="border-b border-[var(--border)] p-2.5">
         <div className="text-sm font-semibold text-[var(--foreground)]">{userName}</div>
         <div className="mt-1 text-xs text-[var(--muted)]">{userEmail}</div>
