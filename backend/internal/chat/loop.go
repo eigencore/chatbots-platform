@@ -336,7 +336,7 @@ func (l Loop) executeTool(ctx context.Context, conversation Conversation,
 	}
 	// Reserved scope argument, ALWAYS overwritten — even when nil/empty — so
 	// a model-supplied value can never reach a tool. When the spec carries no
-	// KB attachments, kb.search fails with "no knowledge bases are attached",
+	// KB attachments, kb_search fails with "no knowledge bases are attached",
 	// which is the correct outcome (it must not search model-chosen KBs).
 	args[nativetools.AllowedKnowledgeBaseIDsArg] = spec.KnowledgeBaseIDs
 

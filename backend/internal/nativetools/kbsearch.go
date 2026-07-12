@@ -16,18 +16,18 @@ import (
 )
 
 // KBSearchSlug is the catalog slug of the knowledge-base search native tool.
-const KBSearchSlug = "kb.search"
+const KBSearchSlug = "kb_search"
 
 // AllowedKnowledgeBaseIDsArg is a reserved argument the chat loop injects
 // (and always overwrites — the model cannot set it): the knowledge base ids
-// attached to the calling agent version. kb.search refuses to search outside
+// attached to the calling agent version. kb_search refuses to search outside
 // this scope.
 const AllowedKnowledgeBaseIDsArg = "_allowedKnowledgeBaseIds"
 
 // attachedViaCapabilityType maps native tool slugs whose access is modeled
 // through a dedicated capability type. Attaching them directly as
 // capability_type='tool' is rejected: it would expose the tool without the
-// scope that capability type carries (for kb.search, the allowed-KB list).
+// scope that capability type carries (for kb_search, the allowed-KB list).
 var attachedViaCapabilityType = map[string]string{
 	KBSearchSlug: "knowledge_base",
 }
@@ -115,12 +115,12 @@ type kbSearchOutput struct {
 // per-statement pool calls — no DB connection is held across it.
 func (t *KBSearch) Execute(ctx context.Context, workspaceID string, args map[string]any) (any, error) {
 	if t.pool == nil {
-		return nil, errors.New("kb.search: storage is not configured")
+		return nil, errors.New("kb_search: storage is not configured")
 	}
 
 	query, _ := args["query"].(string)
 	if strings.TrimSpace(query) == "" {
-		return nil, errors.New("kb.search: query is required")
+		return nil, errors.New("kb_search: query is required")
 	}
 	topK, err := intArg(args, "topK", kbSearchDefaultTopK)
 	if err != nil {
@@ -135,13 +135,13 @@ func (t *KBSearch) Execute(ctx context.Context, workspaceID string, args map[str
 
 	allowed := stringSlice(args[AllowedKnowledgeBaseIDsArg])
 	if len(allowed) == 0 {
-		return nil, errors.New("kb.search: no knowledge bases are attached to this agent")
+		return nil, errors.New("kb_search: no knowledge bases are attached to this agent")
 	}
 
 	targets := allowed
 	if requested, _ := args["knowledgeBaseId"].(string); requested != "" {
 		if !contains(allowed, requested) {
-			return nil, fmt.Errorf("kb.search: knowledge base %q is not attached to this agent", requested)
+			return nil, fmt.Errorf("kb_search: knowledge base %q is not attached to this agent", requested)
 		}
 		targets = []string{requested}
 	}
@@ -158,7 +158,7 @@ func (t *KBSearch) Execute(ctx context.Context, workspaceID string, args map[str
 			continue // archived/deleted after being attached; skip, don't fail the turn
 		}
 		if err != nil {
-			return nil, fmt.Errorf("kb.search: load knowledge base %q: %w", kbID, err)
+			return nil, fmt.Errorf("kb_search: load knowledge base %q: %w", kbID, err)
 		}
 
 		cacheKey := fmt.Sprintf("%s|%d", kb.EmbeddingModel, kb.EmbeddingDims)
@@ -166,14 +166,14 @@ func (t *KBSearch) Execute(ctx context.Context, workspaceID string, args map[str
 		if !ok {
 			embedder, err := t.embedders.For(kb.EmbeddingModel)
 			if err != nil {
-				return nil, fmt.Errorf("kb.search: %w", err)
+				return nil, fmt.Errorf("kb_search: %w", err)
 			}
 			// External call — made while no DB connection is held.
 			vectors, err := embedder.Embed(ctx, llmruntime.EmbedRequest{
 				ModelID: kb.EmbeddingModel, Dims: kb.EmbeddingDims, Inputs: []string{query},
 			})
 			if err != nil {
-				return nil, fmt.Errorf("kb.search: embed query: %w", err)
+				return nil, fmt.Errorf("kb_search: embed query: %w", err)
 			}
 			vector = kbingest.EncodeVector(vectors[0])
 			vectorCache[cacheKey] = vector
@@ -183,7 +183,7 @@ func (t *KBSearch) Execute(ctx context.Context, workspaceID string, args map[str
 			Query: query, TopK: topK, Mode: "hybrid", EfSearch: kbSearchEfSearch,
 		}, vector)
 		if err != nil {
-			return nil, fmt.Errorf("kb.search: search %q: %w", kbID, err)
+			return nil, fmt.Errorf("kb_search: search %q: %w", kbID, err)
 		}
 		for _, result := range results {
 			merged = append(merged, KBSearchResult{
@@ -200,7 +200,7 @@ func (t *KBSearch) Execute(ctx context.Context, workspaceID string, args map[str
 	}
 
 	if searched == 0 {
-		return nil, errors.New("kb.search: none of the attached knowledge bases exist anymore")
+		return nil, errors.New("kb_search: none of the attached knowledge bases exist anymore")
 	}
 
 	// RRF scores are rank-based and comparable across KBs; merge by score.
@@ -224,11 +224,11 @@ func intArg(args map[string]any, key string, fallback int) (int, error) {
 	case json.Number:
 		n, err := v.Int64()
 		if err != nil {
-			return 0, fmt.Errorf("kb.search: %s must be an integer", key)
+			return 0, fmt.Errorf("kb_search: %s must be an integer", key)
 		}
 		return int(n), nil
 	default:
-		return 0, fmt.Errorf("kb.search: %s must be an integer", key)
+		return 0, fmt.Errorf("kb_search: %s must be an integer", key)
 	}
 }
 

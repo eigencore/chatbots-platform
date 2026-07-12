@@ -208,7 +208,7 @@ type AgentToolSpec struct {
 	InputSchemaJSON json.RawMessage
 	TimeoutMs       int
 
-	// KnowledgeBaseIDs is set only on the synthetic kb.search spec derived
+	// KnowledgeBaseIDs is set only on the synthetic kb_search spec derived
 	// from knowledge_base capabilities: the KBs the tool may search. The loop
 	// injects it as a reserved argument the model cannot override.
 	KnowledgeBaseIDs []string
@@ -216,7 +216,7 @@ type AgentToolSpec struct {
 
 // AgentTools loads the enabled tool capabilities of an agent version (the
 // pinned tool version when the capability sets one, else the latest), plus
-// the native kb.search tool when the version has knowledge_base capabilities
+// the native kb_search tool when the version has knowledge_base capabilities
 // attached — restricted to those KBs.
 func (r Repository) AgentTools(ctx context.Context, agentVersionID string) ([]AgentToolSpec, error) {
 	rows, err := r.pool.Query(ctx, `
@@ -268,7 +268,7 @@ func (r Repository) AgentTools(ctx context.Context, agentVersionID string) ([]Ag
 		return nil, err
 	}
 	kbSpec.KnowledgeBaseIDs = kbIDs
-	// If kb.search is also attached directly as a tool capability, the
+	// If kb_search is also attached directly as a tool capability, the
 	// KB-restricted spec wins (an unrestricted duplicate would let the model
 	// bypass the attachment scope).
 	for i := range specs {
@@ -309,7 +309,7 @@ func (r Repository) agentKnowledgeBases(ctx context.Context, agentVersionID stri
 	return ids, rows.Err()
 }
 
-// kbSearchSpec loads the platform catalog row of the kb.search native tool
+// kbSearchSpec loads the platform catalog row of the kb_search native tool
 // (synced from the registry at boot — tools-redesign.md §4).
 func (r Repository) kbSearchSpec(ctx context.Context) (AgentToolSpec, error) {
 	var spec AgentToolSpec

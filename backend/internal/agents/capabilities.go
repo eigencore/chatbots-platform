@@ -200,7 +200,7 @@ func (r Repository) validateToolCapability(ctx context.Context, workspaceID stri
 	}
 	// Native tools whose access is scoped by another capability type must not
 	// be attached directly: it would expose them without their scope (e.g.
-	// kb.search without an allowed-KB list).
+	// kb_search without an allowed-KB list).
 	if visibility == "platform" {
 		if via, indirect := nativetools.AttachedVia(slug); indirect {
 			return fmt.Errorf("%w: %q is attached via %s capabilities, not as a tool",

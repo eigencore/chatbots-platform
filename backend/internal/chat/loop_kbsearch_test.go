@@ -28,7 +28,7 @@ func (f fakeEmbedder) Embed(_ context.Context, req llmruntime.EmbedRequest) ([][
 }
 
 // TestLoopKBSearchTool is the end-to-end wiring test: agent with a
-// knowledge_base capability + ingested chunk → the model calls kb.search →
+// knowledge_base capability + ingested chunk → the model calls kb_search →
 // results stream as a tool_result and persist like any other tool.
 func TestLoopKBSearchTool(t *testing.T) {
 	pool := testdb.Pool(t)
@@ -44,7 +44,7 @@ func TestLoopKBSearchTool(t *testing.T) {
 	provider := &fakeProvider{results: []llmruntime.ChatResult{
 		{
 			Parts: []llmruntime.Part{
-				{Type: "tool_use", ID: "call_kb", Name: "kb.search", Input: json.RawMessage(`{"query":"refund"}`)},
+				{Type: "tool_use", ID: "call_kb", Name: "kb_search", Input: json.RawMessage(`{"query":"refund"}`)},
 			},
 			StopReason: "tool_use",
 		},
@@ -91,7 +91,7 @@ func TestLoopKBSearchTool(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 
-	t.Run("kb.search is declared to the provider alongside catalog tools", func(t *testing.T) {
+	t.Run("kb_search is declared to the provider alongside catalog tools", func(t *testing.T) {
 		if len(provider.requests) != 2 {
 			t.Fatalf("provider calls = %d, want 2", len(provider.requests))
 		}
@@ -99,8 +99,8 @@ func TestLoopKBSearchTool(t *testing.T) {
 		for _, tool := range provider.requests[0].Tools {
 			names = append(names, tool.Name)
 		}
-		if !contains(names, "kb.search") || !contains(names, "adder") {
-			t.Fatalf("tools = %v, want kb.search and adder", names)
+		if !contains(names, "kb_search") || !contains(names, "adder") {
+			t.Fatalf("tools = %v, want kb_search and adder", names)
 		}
 	})
 
@@ -202,7 +202,7 @@ func newKBWithChunk(t *testing.T, pool *pgxpool.Pool, repo knowledgebases.Reposi
 }
 
 // TestLoopKBSearchScopeCannotBeModelSupplied covers the defense-in-depth
-// path: kb.search reaches the agent WITHOUT knowledge_base capabilities
+// path: kb_search reaches the agent WITHOUT knowledge_base capabilities
 // (attached directly as a 'tool' row, which the API rejects but could
 // pre-exist), and the model tries to smuggle its own scope through the
 // reserved argument. The injected empty scope must win: tool error, never a
@@ -225,7 +225,7 @@ func TestLoopKBSearchScopeCannotBeModelSupplied(t *testing.T) {
 	provider := &fakeProvider{results: []llmruntime.ChatResult{
 		{
 			Parts: []llmruntime.Part{{
-				Type: "tool_use", ID: "call_kb", Name: "kb.search",
+				Type: "tool_use", ID: "call_kb", Name: "kb_search",
 				Input: json.RawMessage(`{"query":"refund","` + nativetools.AllowedKnowledgeBaseIDsArg + `":["` + victim.ID + `"]}`),
 			}},
 			StopReason: "tool_use",
@@ -234,19 +234,19 @@ func TestLoopKBSearchScopeCannotBeModelSupplied(t *testing.T) {
 	}}
 	loop, conversation, agent := newLoopFixtureWithRegistry(t, pool, ws, provider, registry)
 
-	// Attach the platform kb.search row directly as a 'tool' capability
+	// Attach the platform kb_search row directly as a 'tool' capability
 	// (bypassing the API validation that now rejects this).
 	var kbSearchToolID string
 	if err := pool.QueryRow(ctx, `
 		SELECT id FROM tools WHERE visibility = 'platform' AND slug = $1
 	`, nativetools.KBSearchSlug).Scan(&kbSearchToolID); err != nil {
-		t.Fatalf("find platform kb.search: %v", err)
+		t.Fatalf("find platform kb_search: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO agent_capabilities (id, agent_version_id, capability_type, capability_id)
 		VALUES ('cap-direct-' || $1, $1, 'tool', $2)
 	`, agent.LatestVersion.ID, kbSearchToolID); err != nil {
-		t.Fatalf("attach kb.search as tool: %v", err)
+		t.Fatalf("attach kb_search as tool: %v", err)
 	}
 
 	if _, err := loop.repo.AppendMessage(ctx, conversation.ID, "", "user",
@@ -301,7 +301,7 @@ func TestLoopKBSearchInjectedScopeOverridesModel(t *testing.T) {
 	provider := &fakeProvider{results: []llmruntime.ChatResult{
 		{
 			Parts: []llmruntime.Part{{
-				Type: "tool_use", ID: "call_kb", Name: "kb.search",
+				Type: "tool_use", ID: "call_kb", Name: "kb_search",
 				Input: json.RawMessage(`{"query":"refund","` + nativetools.AllowedKnowledgeBaseIDsArg + `":["` + victim.ID + `"]}`),
 			}},
 			StopReason: "tool_use",

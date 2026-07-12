@@ -209,7 +209,7 @@ func TestVersionID(t *testing.T) {
 	}
 }
 
-// TestKBSearchNotAttachableAsTool: the platform kb.search native tool is
+// TestKBSearchNotAttachableAsTool: the platform kb_search native tool is
 // scoped through knowledge_base capabilities; attaching it directly as a
 // 'tool' capability must be rejected (422) or its KB restriction would not
 // apply.
@@ -226,7 +226,7 @@ func TestKBSearchNotAttachableAsTool(t *testing.T) {
 	if err := pool.QueryRow(ctx, `
 		SELECT id FROM tools WHERE visibility = 'platform' AND slug = $1
 	`, nativetools.KBSearchSlug).Scan(&kbSearchToolID); err != nil {
-		t.Fatalf("find platform kb.search: %v", err)
+		t.Fatalf("find platform kb_search: %v", err)
 	}
 
 	_, err := fx.repo.ReplaceCapabilities(ctx, ws, fx.version, []CapabilityRequest{
