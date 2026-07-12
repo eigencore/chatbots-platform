@@ -135,6 +135,7 @@ What an agent version can use at runtime: tools, knowledge bases, MCP servers. `
 - `capabilityVersionId` (tools only) pins a specific `tool_versions` row; `null` means "latest". Knowledge bases and MCP servers are unversioned — sending a pin for them → `400`.
 - Duplicate `(capabilityType, capabilityId)` pairs in one request → `400`.
 - Attaching a `knowledge_base` capability exposes the native `kb.search` tool to the agent, restricted to the attached KBs (see AI Chat).
+- The platform `kb.search` catalog row **cannot be attached as a `tool` capability** → `422` (`"kb.search" is attached via knowledge_base capabilities, not as a tool`). Its access is only ever granted — with its KB scope — through `knowledge_base` capabilities.
 
 ```ts
 AgentCapability = {
@@ -607,7 +608,7 @@ The loop runs up to the agent version's `maxSteps`: `assistant(tool_use) → too
 
 Attaching `knowledge_base` capabilities to an agent version (see Agents § capabilities) automatically exposes the platform-native `kb.search` tool to that agent, **restricted to the attached KBs** — the restriction is injected server-side and cannot be widened by the model. The system prompt does not change; the tool is declared like any other and its results stream/persist as normal `tool_result` events (SSE contract unchanged).
 
-- Input (model-facing): `{ query: string, knowledgeBaseId?: string, topK?: number }` — `topK` default 8, max 20. If `knowledgeBaseId` is omitted, all attached KBs are searched (hybrid RRF per KB) and results are merged by fused score; if present, it must be one of the attached KBs or the call fails as a tool error (the turn continues).
+- Input (model-facing): `{ query: string, knowledgeBaseId?: string, topK?: number }` — `topK` default 8, max 20. If `knowledgeBaseId` is omitted, all attached KBs are searched (hybrid RRF per KB) and results are merged by fused score; if present, it must be one of the attached KBs or the call fails as a tool error (the turn continues). The KB scope travels in a reserved argument the server always overwrites — a model-supplied scope is discarded, and with no attached KBs the call always fails as a tool error.
 - Result content: `{ results: { knowledgeBaseId, documentId, documentName, chunkId, chunkIndex, score, content }[] }`.
 - Executions are audited in `tool_runs` like every other tool. `kb.search` appears in the tools catalog as a read-only platform row (`invocationType: "internal"`, synced from code at boot).
 

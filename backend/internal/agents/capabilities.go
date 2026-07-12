@@ -12,6 +12,8 @@ import (
 
 	"github.com/aleon/chatbots-platform/backend/internal/apijson"
 	"github.com/aleon/chatbots-platform/backend/internal/id"
+	"github.com/aleon/chatbots-platform/backend/internal/nativetools"
+	"github.com/jackc/pgx/v5"
 )
 
 // Capabilities of an agent version (agent_capabilities, migration 000001):
@@ -27,6 +29,9 @@ var (
 	// ErrCapabilityNotExecutable maps to 422: the type is modeled in the
 	// schema but has no runtime yet.
 	ErrCapabilityNotExecutable = errors.New("capability type is not executable yet")
+	// ErrCapabilityIndirect maps to 422: the referenced native tool is
+	// attached through another capability type, never directly as a tool.
+	ErrCapabilityIndirect = errors.New("capability is attached via another capability type")
 )
 
 type AgentCapability struct {
@@ -177,19 +182,31 @@ func (r Repository) validateCapability(ctx context.Context, workspaceID string, 
 
 func (r Repository) validateToolCapability(ctx context.Context, workspaceID string, req CapabilityRequest) error {
 	// Workspace tools plus the platform catalog (native tools synced at boot).
-	if err := r.validateExists(ctx, `
-		SELECT EXISTS (
-			SELECT 1 FROM tools
-			WHERE id = $1 AND status <> 'archived' AND (workspace_id = $2 OR visibility = 'platform')
-		)
-	`, req.CapabilityID, workspaceID, "tool"); err != nil {
+	var slug, visibility string
+	err := r.pool.QueryRow(ctx, `
+		SELECT slug, visibility FROM tools
+		WHERE id = $1 AND status <> 'archived' AND (workspace_id = $2 OR visibility = 'platform')
+	`, req.CapabilityID, workspaceID).Scan(&slug, &visibility)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("%w: tool %q not found in this workspace", ErrCapabilityInvalid, req.CapabilityID)
+	}
+	if err != nil {
 		return err
+	}
+	// Native tools whose access is scoped by another capability type must not
+	// be attached directly: it would expose them without their scope (e.g.
+	// kb.search without an allowed-KB list).
+	if visibility == "platform" {
+		if via, indirect := nativetools.AttachedVia(slug); indirect {
+			return fmt.Errorf("%w: %q is attached via %s capabilities, not as a tool",
+				ErrCapabilityIndirect, slug, via)
+		}
 	}
 	if req.CapabilityVersionID == nil {
 		return nil
 	}
 	var exists bool
-	err := r.pool.QueryRow(ctx, `
+	err = r.pool.QueryRow(ctx, `
 		SELECT EXISTS (SELECT 1 FROM tool_versions WHERE id = $1 AND tool_id = $2)
 	`, *req.CapabilityVersionID, req.CapabilityID).Scan(&exists)
 	if err != nil {
@@ -272,7 +289,7 @@ func (h Handler) ReplaceCapabilities(w http.ResponseWriter, r *http.Request) {
 	capabilities, err := NewRepository(h.pool).ReplaceCapabilities(r.Context(), h.workspaceID(r), agentVersionID, reqs)
 	if err != nil {
 		switch {
-		case errors.Is(err, ErrCapabilityNotExecutable):
+		case errors.Is(err, ErrCapabilityNotExecutable), errors.Is(err, ErrCapabilityIndirect):
 			apijson.Error(w, http.StatusUnprocessableEntity, err.Error())
 		case errors.Is(err, ErrCapabilityInvalid):
 			apijson.Error(w, http.StatusBadRequest, err.Error())

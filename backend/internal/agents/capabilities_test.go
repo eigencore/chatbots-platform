@@ -3,10 +3,13 @@ package agents
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/aleon/chatbots-platform/backend/internal/knowledgebases"
+	"github.com/aleon/chatbots-platform/backend/internal/nativetools"
 	"github.com/aleon/chatbots-platform/backend/internal/testdb"
+	"github.com/aleon/chatbots-platform/backend/internal/toolexec"
 	"github.com/aleon/chatbots-platform/backend/internal/tools"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -202,5 +205,44 @@ func TestVersionID(t *testing.T) {
 	versionID, err := fx.repo.VersionID(ctx, ws, fx.agent.ID, 1)
 	if err != nil || versionID == "" {
 		t.Fatalf("VersionID = (%q, %v), want the version id", versionID, err)
+	}
+}
+
+// TestKBSearchNotAttachableAsTool: the platform kb.search native tool is
+// scoped through knowledge_base capabilities; attaching it directly as a
+// 'tool' capability must be rejected (422) or its KB restriction would not
+// apply.
+func TestKBSearchNotAttachableAsTool(t *testing.T) {
+	pool := testdb.Pool(t)
+	ws := testdb.NewWorkspace(t, pool)
+	fx := newCapabilityFixture(t, pool, ws)
+	ctx := context.Background()
+
+	if _, err := toolexec.SyncCatalog(ctx, pool, nativetools.DefaultRegistry(pool, nil)); err != nil {
+		t.Fatalf("sync native catalog: %v", err)
+	}
+	var kbSearchToolID string
+	if err := pool.QueryRow(ctx, `
+		SELECT id FROM tools WHERE visibility = 'platform' AND slug = $1
+	`, nativetools.KBSearchSlug).Scan(&kbSearchToolID); err != nil {
+		t.Fatalf("find platform kb.search: %v", err)
+	}
+
+	_, err := fx.repo.ReplaceCapabilities(ctx, ws, fx.version, []CapabilityRequest{
+		{CapabilityType: "tool", CapabilityID: kbSearchToolID},
+	})
+	if !errors.Is(err, ErrCapabilityIndirect) {
+		t.Fatalf("error = %v, want ErrCapabilityIndirect", err)
+	}
+	if err == nil || !strings.Contains(err.Error(), "knowledge_base capabilities") {
+		t.Fatalf("error message = %v, want a pointer to knowledge_base capabilities", err)
+	}
+
+	// Other platform tools (none today, but the rule is slug-scoped) and
+	// workspace tools remain attachable.
+	if _, err := fx.repo.ReplaceCapabilities(ctx, ws, fx.version, []CapabilityRequest{
+		{CapabilityType: "tool", CapabilityID: fx.tool.ID},
+	}); err != nil {
+		t.Fatalf("workspace tool must remain attachable: %v", err)
 	}
 }

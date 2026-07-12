@@ -314,11 +314,11 @@ func (l Loop) executeTool(ctx context.Context, conversation Conversation,
 			return part
 		}
 	}
-	if len(spec.KnowledgeBaseIDs) > 0 {
-		// Reserved scope argument, always overwritten: the model cannot widen
-		// kb.search beyond the KBs attached to this agent version.
-		args[nativetools.AllowedKnowledgeBaseIDsArg] = spec.KnowledgeBaseIDs
-	}
+	// Reserved scope argument, ALWAYS overwritten — even when nil/empty — so
+	// a model-supplied value can never reach a tool. When the spec carries no
+	// KB attachments, kb.search fails with "no knowledge bases are attached",
+	// which is the correct outcome (it must not search model-chosen KBs).
+	args[nativetools.AllowedKnowledgeBaseIDsArg] = spec.KnowledgeBaseIDs
 
 	consumerType := "agent"
 	execution, err := l.executor.Execute(ctx, toolexec.ExecuteRequest{

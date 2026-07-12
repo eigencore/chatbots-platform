@@ -24,6 +24,21 @@ const KBSearchSlug = "kb.search"
 // this scope.
 const AllowedKnowledgeBaseIDsArg = "_allowedKnowledgeBaseIds"
 
+// attachedViaCapabilityType maps native tool slugs whose access is modeled
+// through a dedicated capability type. Attaching them directly as
+// capability_type='tool' is rejected: it would expose the tool without the
+// scope that capability type carries (for kb.search, the allowed-KB list).
+var attachedViaCapabilityType = map[string]string{
+	KBSearchSlug: "knowledge_base",
+}
+
+// AttachedVia reports the capability type that grants access to a native
+// tool, for tools that must not be attached as a plain 'tool' capability.
+func AttachedVia(slug string) (capabilityType string, ok bool) {
+	capabilityType, ok = attachedViaCapabilityType[slug]
+	return capabilityType, ok
+}
+
 const (
 	kbSearchDefaultTopK = 8
 	kbSearchMaxTopK     = 20
