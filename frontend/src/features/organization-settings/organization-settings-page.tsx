@@ -1,9 +1,10 @@
-import { Building2, Copy, KeyRound, MailPlus, RotateCcw, Save, ShieldCheck, Users } from 'lucide-react'
+import { Copy, KeyRound, MailPlus, RotateCcw, Save } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Card, CardContent, CardHeader } from '../../components/ui/card'
+import { CompactMetrics } from '../../components/ui/compact-metrics'
 import { Drawer } from '../../components/ui/drawer'
 import { EmptyState } from '../../components/ui/empty-state'
 import { Input } from '../../components/ui/input'
@@ -48,6 +49,7 @@ export function OrganizationSettingsPage() {
   const toggleSecretStatus = useToggleOrganizationSecretStatus()
   const [inviteOpen, setInviteOpen] = useState(false)
   const [secretOpen, setSecretOpen] = useState(false)
+  const [activeView, setActiveView] = useState<'general' | 'members' | 'secrets'>('general')
 
   const activeInvitations = useMemo(() => data?.invitations.filter((invitation) => invitation.status === 'pending') ?? [], [data])
 
@@ -68,29 +70,55 @@ export function OrganizationSettingsPage() {
       {isLoading ? <OrganizationSettingsSkeleton /> : null}
       {error ? <EmptyState description="The mock organization settings endpoint failed. Try refreshing this view." title="Could not load organization" /> : null}
       {data ? (
-        <div className="space-y-6">
-          <OverviewCards data={data} pendingInvites={activeInvitations.length} />
-          <div className="grid gap-6 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.35fr)]">
-            <OrganizationProfileCard data={data} isSaving={updateOrganization.isPending} onSave={(values) => updateOrganization.mutate(values, { onSuccess: () => toast.success('Organization updated') })} />
-            <MembersCard
-              data={data}
-              isUpdating={updateMemberRole.isPending}
-              onRoleChange={(userId, role) => updateMemberRole.mutate({ role, userId }, { onError: (mutationError) => toast.error(mutationError.message), onSuccess: () => toast.success('Member role updated') })}
-            />
-          </div>
-          <InvitationsCard
-            data={data}
-            isCancelling={cancelInvitation.isPending}
-            onCancel={(invitationId) => cancelInvitation.mutate(invitationId, { onSuccess: () => toast.success('Invitation cancelled') })}
-            onCopy={handleCopyInvite}
-          />
-          <SecretsCard
-            data={data}
-            isUpdating={createSecret.isPending || rotateSecret.isPending || toggleSecretStatus.isPending}
-            onCreate={() => setSecretOpen(true)}
-            onRotate={(secretId, value) => rotateSecret.mutate({ secretId, value }, { onError: (mutationError) => toast.error(mutationError.message), onSuccess: () => toast.success('Secret rotated') })}
-            onToggle={(secretId) => toggleSecretStatus.mutate(secretId, { onSuccess: () => toast.success('Secret status updated') })}
-          />
+        <div className="space-y-4">
+          <CompactMetrics items={[
+            { label: 'readable id', tone: 'text-[var(--accent)]', value: data.organization.readableId },
+            { label: 'members', tone: 'text-[var(--success)]', value: data.members.length },
+            { label: 'pending invites', tone: 'text-[var(--warning)]', value: activeInvitations.length },
+            { label: 'secrets', value: data.secrets.length },
+          ]} />
+
+          <Card>
+            <div className="flex flex-wrap items-end gap-1 border-b border-[var(--border)] px-3 pt-2">
+              <TabButton active={activeView === 'general'} onClick={() => setActiveView('general')}>General</TabButton>
+              <TabButton active={activeView === 'members'} onClick={() => setActiveView('members')}>Members</TabButton>
+              <TabButton active={activeView === 'secrets'} onClick={() => setActiveView('secrets')}>Secrets</TabButton>
+            </div>
+
+            {activeView === 'general' ? (
+              <CardContent>
+                <OrganizationProfileCard data={data} isSaving={updateOrganization.isPending} onSave={(values) => updateOrganization.mutate(values, { onSuccess: () => toast.success('Organization updated') })} />
+              </CardContent>
+            ) : null}
+
+            {activeView === 'members' ? (
+              <CardContent className="space-y-4">
+                <MembersCard
+                  data={data}
+                  isUpdating={updateMemberRole.isPending}
+                  onRoleChange={(userId, role) => updateMemberRole.mutate({ role, userId }, { onError: (mutationError) => toast.error(mutationError.message), onSuccess: () => toast.success('Member role updated') })}
+                />
+                <InvitationsCard
+                  data={data}
+                  isCancelling={cancelInvitation.isPending}
+                  onCancel={(invitationId) => cancelInvitation.mutate(invitationId, { onSuccess: () => toast.success('Invitation cancelled') })}
+                  onCopy={handleCopyInvite}
+                />
+              </CardContent>
+            ) : null}
+
+            {activeView === 'secrets' ? (
+              <CardContent>
+                <SecretsCard
+                  data={data}
+                  isUpdating={createSecret.isPending || rotateSecret.isPending || toggleSecretStatus.isPending}
+                  onCreate={() => setSecretOpen(true)}
+                  onRotate={(secretId, value) => rotateSecret.mutate({ secretId, value }, { onError: (mutationError) => toast.error(mutationError.message), onSuccess: () => toast.success('Secret rotated') })}
+                  onToggle={(secretId) => toggleSecretStatus.mutate(secretId, { onSuccess: () => toast.success('Secret status updated') })}
+                />
+              </CardContent>
+            ) : null}
+          </Card>
         </div>
       ) : null}
 
@@ -112,32 +140,6 @@ export function OrganizationSettingsPage() {
         />
       ) : null}
     </div>
-  )
-}
-
-function OverviewCards({ data, pendingInvites }: { data: OrganizationSettings; pendingInvites: number }) {
-  return (
-    <div className="grid gap-4 md:grid-cols-3">
-      <MetricCard icon={Building2} label="Readable ID" value={data.organization.readableId} />
-      <MetricCard icon={Users} label="Members" value={String(data.members.length)} />
-      <MetricCard icon={ShieldCheck} label="Pending invites" value={String(pendingInvites)} />
-    </div>
-  )
-}
-
-function MetricCard({ icon: Icon, label, value }: { icon: typeof Building2; label: string; value: string }) {
-  return (
-    <Card className="pixel-surface">
-      <CardContent className="flex items-center justify-between gap-4">
-        <div>
-          <div className="text-xs uppercase tracking-[0.18em] text-[var(--muted)]">{label}</div>
-          <div className="mt-2 text-2xl font-semibold tracking-[-0.04em]">{value}</div>
-        </div>
-        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--primary-soft)] p-3 text-[var(--accent)]">
-          <Icon className="h-5 w-5" />
-        </div>
-      </CardContent>
-    </Card>
   )
 }
 
@@ -390,6 +392,10 @@ function SecretDrawer({ isCreating, onClose, onCreate, open }: { isCreating: boo
 
 function OrganizationSettingsSkeleton() {
   return <div className="space-y-4"><Skeleton className="h-24" /><Skeleton className="h-96" /></div>
+}
+
+function TabButton({ active, children, onClick }: { active: boolean; children: ReactNode; onClick: () => void }) {
+  return <button className={`relative -mb-px rounded-t-[var(--radius)] border border-b px-3 py-1.5 text-xs ${active ? 'border-[var(--border)] border-b-[var(--card)] bg-[var(--card)] text-[var(--foreground)]' : 'border-transparent text-[var(--muted)] hover:bg-[var(--primary-soft)] hover:text-[var(--foreground)]'}`} onClick={onClick} type="button">{children}</button>
 }
 
 function Field({ children, label }: { children: ReactNode; label: string }) {
