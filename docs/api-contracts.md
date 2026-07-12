@@ -239,7 +239,7 @@ Every execution is audited in `tool_runs` (args/result scrubbed of secret values
 Prompt = {
   id: string, workspaceId: string, slug: string, name: string, description: string,
   folder: string, agent: string,
-  status: string,            // "draft" | "active" | "archived" | "deleted"
+  status: string,            // "draft" | "published" | "archived" | "deleted" (DB CHECK; an invalid value currently 500s — validation gap)
   owner: string, tags: string[],
   editorMode: string,        // "markdown" | "xml" | "plain"
   template: string, variables: string[],
