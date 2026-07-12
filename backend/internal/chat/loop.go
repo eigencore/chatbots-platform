@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"sync"
 	"time"
 
 	"github.com/aleon/chatbots-platform/backend/internal/agents"
@@ -39,11 +40,15 @@ type LoopConfig struct {
 	// ProviderMaxAttempts caps total provider.Chat attempts per step (first
 	// call + transient-error retries). Env: CHAT_PROVIDER_MAX_RETRIES.
 	ProviderMaxAttempts int
+	// ToolConcurrency bounds how many of a step's tool calls run in
+	// parallel. Env: CHAT_TOOL_CONCURRENCY.
+	ToolConcurrency int
 }
 
 const (
 	defaultMaxSteps            = 10
 	defaultProviderMaxAttempts = 3
+	defaultToolConcurrency     = 4
 )
 
 // retryBaseDelay seeds the exponential backoff; a package var so tests can
@@ -54,6 +59,9 @@ func NewLoop(repo Repository, agentsRepo agents.Repository, providers llmruntime
 	executor toolexec.Executor, trace llmtrace.Recorder, logger *slog.Logger, cfg LoopConfig) Loop {
 	if cfg.ProviderMaxAttempts < 1 {
 		cfg.ProviderMaxAttempts = defaultProviderMaxAttempts
+	}
+	if cfg.ToolConcurrency < 1 {
+		cfg.ToolConcurrency = defaultToolConcurrency
 	}
 	return Loop{repo: repo, agents: agentsRepo, providers: providers, executor: executor,
 		trace: trace, logger: logger, cfg: cfg}
@@ -158,18 +166,7 @@ func (l Loop) Run(ctx context.Context, conversation Conversation, emit Emitter) 
 			return nil
 		}
 
-		resultParts := make([]llmruntime.Part, 0, len(toolUses))
-		for _, use := range toolUses {
-			part := l.executeTool(ctx, conversation, specBySlug, use)
-			emit("tool_result", map[string]any{
-				"toolUseId": part.ToolUseID,
-				"name":      use.Name,
-				"input":     json.RawMessage(use.Input),
-				"content":   json.RawMessage(part.Content),
-				"isError":   part.IsError,
-			})
-			resultParts = append(resultParts, part)
-		}
+		resultParts := l.executeTools(ctx, conversation, specBySlug, toolUses, emit)
 		if _, err := l.repo.AppendMessage(ctx, conversation.ID, "", "tool", resultParts, nil, nil, nil, nil); err != nil {
 			return fmt.Errorf("persist tool message: %w", err)
 		}
@@ -249,6 +246,41 @@ func toolUseParts(parts []llmruntime.Part) []llmruntime.Part {
 		}
 	}
 	return uses
+}
+
+// executeTools runs a step's tool calls in parallel with bounded concurrency
+// (CHAT_TOOL_CONCURRENCY). tool_result events are emitted as each call
+// finishes — emission order may vary — but the returned (and therefore
+// persisted) parts keep the tool_use order, so the history replayed to the
+// provider is deterministic. One tool failing never aborts the others: it
+// becomes an isError tool_result like before. Emitters must be safe for
+// concurrent use (the SSE stream serializes sends with a mutex).
+func (l Loop) executeTools(ctx context.Context, conversation Conversation,
+	specs map[string]AgentToolSpec, uses []llmruntime.Part, emit Emitter) []llmruntime.Part {
+
+	results := make([]llmruntime.Part, len(uses))
+	semaphore := make(chan struct{}, l.cfg.ToolConcurrency)
+	var wg sync.WaitGroup
+	for i, use := range uses {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			semaphore <- struct{}{}
+			defer func() { <-semaphore }()
+
+			part := l.executeTool(ctx, conversation, specs, use)
+			emit("tool_result", map[string]any{
+				"toolUseId": part.ToolUseID,
+				"name":      use.Name,
+				"input":     json.RawMessage(use.Input),
+				"content":   json.RawMessage(part.Content),
+				"isError":   part.IsError,
+			})
+			results[i] = part
+		}()
+	}
+	wg.Wait()
+	return results
 }
 
 // executeTool runs one tool call through toolexec (audited in tool_runs) and

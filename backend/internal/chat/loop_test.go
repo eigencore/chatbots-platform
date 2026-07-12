@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"sync"
 	"testing"
 
 	"github.com/aleon/chatbots-platform/backend/internal/agents"
@@ -52,11 +53,16 @@ type capturedEvent struct {
 	payload map[string]any
 }
 
+// captureEmitter is safe for concurrent use, mirroring the SSE stream's
+// mutex-serialized send (tool results are emitted from parallel goroutines).
 func captureEmitter(events *[]capturedEvent) Emitter {
+	var mu sync.Mutex
 	return func(event string, payload any) {
 		encoded, _ := json.Marshal(payload)
 		decoded := map[string]any{}
 		_ = json.Unmarshal(encoded, &decoded)
+		mu.Lock()
+		defer mu.Unlock()
 		*events = append(*events, capturedEvent{event: event, payload: decoded})
 	}
 }

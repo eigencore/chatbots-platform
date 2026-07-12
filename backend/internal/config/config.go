@@ -23,6 +23,9 @@ type Config struct {
 	// ChatProviderMaxRetries caps total provider attempts per chat step
 	// (first call + transient-error retries).
 	ChatProviderMaxRetries int
+	// ChatToolConcurrency bounds how many tool calls of one step run in
+	// parallel.
+	ChatToolConcurrency int
 
 	QueueDriver            string
 	QueueVisibilityTimeout time.Duration
@@ -128,6 +131,15 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("CHAT_PROVIDER_MAX_RETRIES must be greater than 0")
 	}
 	cfg.ChatProviderMaxRetries = int(providerMaxRetries)
+
+	toolConcurrency, err := getEnvInt32("CHAT_TOOL_CONCURRENCY", 4)
+	if err != nil {
+		return Config{}, err
+	}
+	if toolConcurrency < 1 {
+		return Config{}, fmt.Errorf("CHAT_TOOL_CONCURRENCY must be greater than 0")
+	}
+	cfg.ChatToolConcurrency = int(toolConcurrency)
 
 	cfg.AuthMode = getEnv("AUTH_MODE", "disabled")
 	switch cfg.AuthMode {
