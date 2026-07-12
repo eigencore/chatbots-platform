@@ -35,6 +35,18 @@ type Config struct {
 	WorkerConcurrency      int
 	WorkerPollInterval     time.Duration
 
+	// Cloud Tasks driver (QUEUE_DRIVER=cloudtasks). The DB row in queue_tasks
+	// stays the record of every task; Cloud Tasks only does the dispatching.
+	CloudTasksProject        string
+	CloudTasksLocation       string
+	CloudTasksQueuePrefix    string
+	CloudTasksWorkerURL      string
+	CloudTasksServiceAccount string
+	// CloudTasksMaxAttempts must match max_attempts in the Cloud Tasks queue
+	// config (deploy/gcp/05-queues.sh): the worker dead-letters the DB row on
+	// the delivery it knows to be the last one.
+	CloudTasksMaxAttempts int
+
 	AuthMode            string
 	AuthAllowOpenSignup bool
 	TrustProxyHeaders   bool
@@ -88,6 +100,34 @@ func Load() (Config, error) {
 	case "postgres", "cloudtasks":
 	default:
 		return Config{}, fmt.Errorf("QUEUE_DRIVER must be postgres or cloudtasks")
+	}
+
+	cfg.CloudTasksProject = os.Getenv("CLOUD_TASKS_PROJECT")
+	cfg.CloudTasksLocation = os.Getenv("CLOUD_TASKS_LOCATION")
+	cfg.CloudTasksQueuePrefix = getEnv("CLOUD_TASKS_QUEUE_PREFIX", "chatbots")
+	cfg.CloudTasksWorkerURL = os.Getenv("CLOUD_TASKS_WORKER_URL")
+	cfg.CloudTasksServiceAccount = os.Getenv("CLOUD_TASKS_SERVICE_ACCOUNT")
+
+	cloudTasksMaxAttempts, err := getEnvInt32("CLOUD_TASKS_MAX_ATTEMPTS", 5)
+	if err != nil {
+		return Config{}, err
+	}
+	if cloudTasksMaxAttempts < 1 {
+		return Config{}, fmt.Errorf("CLOUD_TASKS_MAX_ATTEMPTS must be greater than 0")
+	}
+	cfg.CloudTasksMaxAttempts = int(cloudTasksMaxAttempts)
+
+	if cfg.QueueDriver == "cloudtasks" {
+		for name, value := range map[string]string{
+			"CLOUD_TASKS_PROJECT":         cfg.CloudTasksProject,
+			"CLOUD_TASKS_LOCATION":        cfg.CloudTasksLocation,
+			"CLOUD_TASKS_WORKER_URL":      cfg.CloudTasksWorkerURL,
+			"CLOUD_TASKS_SERVICE_ACCOUNT": cfg.CloudTasksServiceAccount,
+		} {
+			if value == "" {
+				return Config{}, fmt.Errorf("%s is required when QUEUE_DRIVER=cloudtasks", name)
+			}
+		}
 	}
 
 	visibilityMs, err := getEnvInt32("QUEUE_VISIBILITY_TIMEOUT_MS", 600_000)

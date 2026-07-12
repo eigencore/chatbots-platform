@@ -11,7 +11,7 @@ import (
 )
 
 func TestDomainEndpointsRequireDatabase(t *testing.T) {
-	server := NewServer(config.Config{}, nil, slog.Default())
+	server := NewServer(config.Config{}, nil, nil, slog.Default())
 
 	paths := []string{
 		"/api/v1/agents",
@@ -39,7 +39,7 @@ func TestDomainEndpointsRequireDatabase(t *testing.T) {
 }
 
 func TestLLMCatalogDoesNotRequireDatabase(t *testing.T) {
-	server := NewServer(config.Config{}, nil, slog.Default())
+	server := NewServer(config.Config{}, nil, nil, slog.Default())
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/llm/providers", nil)
 

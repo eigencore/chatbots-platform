@@ -14,6 +14,7 @@ import (
 	"github.com/aleon/chatbots-platform/backend/internal/db"
 	"github.com/aleon/chatbots-platform/backend/internal/httpapi"
 	"github.com/aleon/chatbots-platform/backend/internal/nativetools"
+	"github.com/aleon/chatbots-platform/backend/internal/queue"
 	"github.com/aleon/chatbots-platform/backend/internal/toolexec"
 )
 
@@ -53,9 +54,29 @@ func main() {
 		)
 	}
 
+	var queueClient queue.Client
+	if pool != nil {
+		switch cfg.QueueDriver {
+		case "postgres":
+			queueClient = queue.NewPostgresClient(pool, cfg.QueueVisibilityTimeout)
+		case "cloudtasks":
+			queueClient, err = queue.NewCloudTasksClient(ctx, pool, queue.CloudTasksConfig{
+				Project:        cfg.CloudTasksProject,
+				Location:       cfg.CloudTasksLocation,
+				QueuePrefix:    cfg.CloudTasksQueuePrefix,
+				WorkerURL:      cfg.CloudTasksWorkerURL,
+				ServiceAccount: cfg.CloudTasksServiceAccount,
+			})
+			if err != nil {
+				logger.Error("failed to create cloud tasks client", "error", err)
+				os.Exit(1)
+			}
+		}
+	}
+
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           httpapi.NewServer(cfg, pool, logger),
+		Handler:           httpapi.NewServer(cfg, pool, queueClient, logger),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      cfg.WriteTimeout,

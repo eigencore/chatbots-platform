@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aleon/chatbots-platform/backend/internal/config"
+	"github.com/aleon/chatbots-platform/backend/internal/queue"
 	"github.com/aleon/chatbots-platform/backend/internal/testdb"
 )
 
@@ -26,7 +27,8 @@ func TestAuthRequiredEndToEnd(t *testing.T) {
 		RequestTimeout:      15 * time.Second,
 		QueueDriver:         "postgres",
 	}
-	server := httptest.NewServer(NewServer(cfg, pool, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	queueClient := queue.NewPostgresClient(pool, 0)
+	server := httptest.NewServer(NewServer(cfg, pool, queueClient, slog.New(slog.NewTextHandler(io.Discard, nil))))
 	t.Cleanup(server.Close)
 
 	email := "e2e-" + time.Now().Format("150405.000000000") + "@example.com"

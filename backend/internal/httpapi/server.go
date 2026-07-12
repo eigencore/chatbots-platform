@@ -30,7 +30,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func NewServer(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.Handler {
+// NewServer wires the api service. queueClient dispatches async work; it is
+// built by the caller (cmd/api) because the cloudtasks driver needs a startup
+// context and can fail loudly. A nil queueClient (pool-less tests) falls back
+// to a client that errors on every call.
+func NewServer(cfg config.Config, pool *pgxpool.Pool, queueClient queue.Client, logger *slog.Logger) http.Handler {
 	clientip.SetTrustProxyHeaders(cfg.TrustProxyHeaders)
 
 	mux := http.NewServeMux()
@@ -59,9 +63,8 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.
 	mux.HandleFunc("PATCH /api/v1/tools/{id}", toolsHandler.Update)
 	mux.HandleFunc("DELETE /api/v1/tools/{id}", toolsHandler.Delete)
 
-	var queueClient queue.Client = queue.CloudTasksClient{}
-	if pool != nil && cfg.QueueDriver == "postgres" {
-		queueClient = queue.NewPostgresClient(pool, cfg.QueueVisibilityTimeout)
+	if queueClient == nil {
+		queueClient = queue.Unavailable{}
 	}
 
 	ocrHandler := ocr.NewHandler(pool, workspaceID, queueClient)

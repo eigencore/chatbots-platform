@@ -28,23 +28,38 @@ func NewPostgresClient(pool *pgxpool.Pool, visibilityTimeout time.Duration) *Pos
 }
 
 func (c *PostgresClient) Enqueue(ctx context.Context, task Task) error {
+	task, err := prepare(task)
+	if err != nil {
+		return err
+	}
+	return c.Record(ctx, task)
+}
+
+// prepare fills the defaults every driver applies before persisting a task.
+func prepare(task Task) (Task, error) {
 	if task.Kind == "" {
-		return fmt.Errorf("queue: task kind is required")
+		return Task{}, fmt.Errorf("queue: task kind is required")
 	}
 	if task.ID == "" {
 		taskID, err := id.New("task")
 		if err != nil {
-			return err
+			return Task{}, err
 		}
 		task.ID = taskID
 	}
 	if task.MaxAttempts <= 0 {
 		task.MaxAttempts = 5
 	}
-	payload := task.PayloadJSON
-	if len(payload) == 0 {
-		payload = []byte(`{}`)
+	if len(task.PayloadJSON) == 0 {
+		task.PayloadJSON = []byte(`{}`)
 	}
+	return task, nil
+}
+
+// Record inserts the queue_tasks row. In postgres mode this IS the enqueue;
+// in cloudtasks mode it is the observability/idempotency record that
+// accompanies the Cloud Tasks dispatch.
+func (c *PostgresClient) Record(ctx context.Context, task Task) error {
 	var workspaceID *string
 	if task.WorkspaceID != "" {
 		workspaceID = &task.WorkspaceID
@@ -54,7 +69,7 @@ func (c *PostgresClient) Enqueue(ctx context.Context, task Task) error {
 		INSERT INTO queue_tasks (id, kind, workspace_id, payload_json, max_attempts)
 		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (id) DO NOTHING
-	`, task.ID, task.Kind, workspaceID, payload, task.MaxAttempts)
+	`, task.ID, task.Kind, workspaceID, task.PayloadJSON, task.MaxAttempts)
 	return err
 }
 
@@ -98,6 +113,70 @@ func (c *PostgresClient) Succeed(ctx context.Context, taskID string) error {
 		UPDATE queue_tasks SET status='succeeded', completed_at=NOW(), locked_at=NULL, locked_by=NULL
 		WHERE id=$1 AND status='running'
 	`, taskID)
+	return err
+}
+
+// ErrTaskNotFound is returned by ClaimByID when no queue_tasks row exists for
+// the ID a push delivery names.
+var ErrTaskNotFound = errors.New("queue: task not found")
+
+// ErrTaskSettled is returned by ClaimByID when the task already reached a
+// terminal state (succeeded or dead_lettered); a push redelivery must be
+// acknowledged without re-executing.
+var ErrTaskSettled = errors.New("queue: task already settled")
+
+// ClaimByID claims one specific task for a push delivery (Cloud Tasks mode).
+// Unlike Claim it does not respect run_at or the visibility timeout — the
+// external queue decides when a task is due. Concurrent redelivery of the
+// same ID can double-claim; handlers are idempotent by contract.
+func (c *PostgresClient) ClaimByID(ctx context.Context, taskID string, workerID string) (*Task, error) {
+	var task Task
+	var workspaceID *string
+	err := c.pool.QueryRow(ctx, `
+		UPDATE queue_tasks SET status='running', attempts=attempts+1, locked_at=NOW(), locked_by=$2
+		WHERE id=$1 AND status NOT IN ('succeeded', 'dead_lettered')
+		RETURNING id, kind, workspace_id, payload_json, attempts, max_attempts
+	`, taskID, workerID).Scan(
+		&task.ID, &task.Kind, &workspaceID, &task.PayloadJSON, &task.Attempt, &task.MaxAttempts,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var status string
+		err := c.pool.QueryRow(ctx, `SELECT status FROM queue_tasks WHERE id=$1`, taskID).Scan(&status)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrTaskNotFound
+		}
+		if err != nil {
+			return nil, err
+		}
+		return nil, ErrTaskSettled
+	}
+	if err != nil {
+		return nil, err
+	}
+	if workspaceID != nil {
+		task.WorkspaceID = *workspaceID
+	}
+	return &task, nil
+}
+
+// FailPush records a failed push attempt. Cloud Tasks owns retry scheduling,
+// so the row goes back to 'queued' (meaning: awaiting redelivery) unless
+// deadLetter is true — the worker sets it on the delivery it knows to be the
+// last one (X-CloudTasks-TaskRetryCount vs CLOUD_TASKS_MAX_ATTEMPTS).
+func (c *PostgresClient) FailPush(ctx context.Context, taskID string, taskErr error, deadLetter bool) error {
+	message := ""
+	if taskErr != nil {
+		message = taskErr.Error()
+	}
+	_, err := c.pool.Exec(ctx, `
+		UPDATE queue_tasks SET
+			status = CASE WHEN $3 THEN 'dead_lettered' ELSE 'queued' END,
+			completed_at = CASE WHEN $3 THEN NOW() ELSE NULL END,
+			last_error = $2,
+			locked_at = NULL,
+			locked_by = NULL
+		WHERE id=$1 AND status='running'
+	`, taskID, message, deadLetter)
 	return err
 }
 
