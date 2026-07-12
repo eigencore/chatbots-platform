@@ -48,13 +48,6 @@ func (p *flakyProvider) Chat(_ context.Context, _ llmruntime.ChatRequest, onEven
 	return step.result, nil
 }
 
-func shrinkBackoff(t *testing.T) {
-	t.Helper()
-	previous := retryBaseDelay
-	retryBaseDelay = time.Millisecond
-	t.Cleanup(func() { retryBaseDelay = previous })
-}
-
 func runRetryLoop(t *testing.T, provider *flakyProvider) ([]capturedEvent, Conversation, Loop, error) {
 	t.Helper()
 	pool := testdb.Pool(t)
@@ -62,6 +55,7 @@ func runRetryLoop(t *testing.T, provider *flakyProvider) ([]capturedEvent, Conve
 	ctx := context.Background()
 
 	loop, conversation := newLoopFixture(t, pool, workspaceID, provider)
+	loop.cfg.RetryBaseDelay = time.Millisecond // keep test backoff tiny
 	if _, err := loop.repo.AppendMessage(ctx, conversation.ID, "", "user",
 		[]llmruntime.Part{{Type: "text", Text: "hi"}}, nil, nil, nil, nil); err != nil {
 		t.Fatalf("persist user message: %v", err)
@@ -72,7 +66,6 @@ func runRetryLoop(t *testing.T, provider *flakyProvider) ([]capturedEvent, Conve
 }
 
 func TestLoopRetriesTransientProviderError(t *testing.T) {
-	shrinkBackoff(t)
 	provider := &flakyProvider{steps: []flakyStep{
 		{err: &llmruntime.ProviderError{Provider: "fake", Status: 529, Message: "overloaded"}},
 		{err: &llmruntime.ProviderError{Provider: "fake", Status: 429, Message: "rate limited", RetryAfter: 2 * time.Millisecond}},
@@ -122,7 +115,6 @@ func TestLoopRetriesTransientProviderError(t *testing.T) {
 }
 
 func TestLoopDoesNotRetryOncePartialTextStreamed(t *testing.T) {
-	shrinkBackoff(t)
 	provider := &flakyProvider{steps: []flakyStep{
 		{
 			events: []llmruntime.StreamEvent{{Type: "text_delta", Delta: "Hel"}},
@@ -148,7 +140,6 @@ func TestLoopDoesNotRetryOncePartialTextStreamed(t *testing.T) {
 }
 
 func TestLoopDoesNotRetryPermanentErrors(t *testing.T) {
-	shrinkBackoff(t)
 	provider := &flakyProvider{steps: []flakyStep{
 		{err: &llmruntime.ProviderError{Provider: "fake", Status: 401, Message: "bad key"}},
 		{result: llmruntime.ChatResult{Parts: []llmruntime.Part{{Type: "text", Text: "never"}}, StopReason: "end_turn"}},
@@ -164,7 +155,6 @@ func TestLoopDoesNotRetryPermanentErrors(t *testing.T) {
 }
 
 func TestLoopRetryBudgetExhausted(t *testing.T) {
-	shrinkBackoff(t)
 	transient := flakyStep{err: &llmruntime.ProviderError{Provider: "fake", Status: 503, Message: "unavailable"}}
 	provider := &flakyProvider{steps: []flakyStep{transient, transient, transient, transient}}
 
@@ -178,13 +168,13 @@ func TestLoopRetryBudgetExhausted(t *testing.T) {
 }
 
 func TestRetryDelayHonorsRetryAfter(t *testing.T) {
-	shrinkBackoff(t)
+	base := defaultRetryBaseDelay
 	err := &llmruntime.ProviderError{Status: 429, RetryAfter: 250 * time.Millisecond}
-	if got := retryDelay(1, err); got < 250*time.Millisecond {
+	if got := retryDelay(1, base, err); got < 250*time.Millisecond {
 		t.Fatalf("retryDelay = %v, want >= provider Retry-After (250ms)", got)
 	}
 	opaque := &llmruntime.ProviderError{Status: 503}
-	if got := retryDelay(1, opaque); got < retryBaseDelay || got > 2*retryBaseDelay {
+	if got := retryDelay(1, base, opaque); got < base || got > 2*base {
 		t.Fatalf("retryDelay = %v, want within [base, 2*base] jitter window", got)
 	}
 }

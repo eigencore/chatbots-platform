@@ -249,3 +249,71 @@ func TestLoopToolConcurrencyIsBounded(t *testing.T) {
 		t.Fatalf("peak concurrency = %d, want exactly 1 with CHAT_TOOL_CONCURRENCY=1", peak.Load())
 	}
 }
+
+// TestExecuteToolsFailsFastWhenContextCanceled: a canceled stream context
+// must not leave goroutines queued behind the semaphore — every tool_use
+// still gets an isError tool_result (isolated-failure pattern).
+func TestExecuteToolsFailsFastWhenContextCanceled(t *testing.T) {
+	pool := testdb.Pool(t)
+	ws := testdb.NewWorkspace(t, pool)
+	ctx := context.Background()
+
+	registry := toolexec.NewRegistry()
+	for _, slug := range []string{"cancel-a", "cancel-b", "cancel-c"} {
+		if err := registry.Register(scriptedNative{slug: slug, sleep: 5 * time.Second}); err != nil {
+			t.Fatalf("register %s: %v", slug, err)
+		}
+	}
+
+	provider := &fakeProvider{}
+	loop, conversation, agent := newLoopFixtureWithRegistry(t, pool, ws, provider, registry)
+	loop.cfg.ToolConcurrency = 1
+	for _, slug := range []string{"cancel-a", "cancel-b", "cancel-c"} {
+		bindNativeTool(t, pool, ws, agent.LatestVersion.ID, slug)
+	}
+	specs, err := loop.repo.AgentTools(ctx, agent.LatestVersion.ID)
+	if err != nil {
+		t.Fatalf("AgentTools: %v", err)
+	}
+	specBySlug := map[string]AgentToolSpec{}
+	for _, spec := range specs {
+		specBySlug[spec.Slug] = spec
+	}
+
+	uses := []llmruntime.Part{
+		{Type: "tool_use", ID: "a", Name: "cancel-a", Input: json.RawMessage(`{}`)},
+		{Type: "tool_use", ID: "b", Name: "cancel-b", Input: json.RawMessage(`{}`)},
+		{Type: "tool_use", ID: "c", Name: "cancel-c", Input: json.RawMessage(`{}`)},
+	}
+
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	var events []capturedEvent
+	started := time.Now()
+	results := loop.executeTools(canceled, conversation, specBySlug, uses, captureEmitter(&events))
+	elapsed := time.Since(started)
+
+	// Serial execution of three 5s tools would take 15s; canceled context
+	// must return almost immediately.
+	if elapsed > 2*time.Second {
+		t.Fatalf("executeTools took %v with a canceled context", elapsed)
+	}
+	if len(results) != 3 {
+		t.Fatalf("results = %d, want 3", len(results))
+	}
+	for i, part := range results {
+		if part.Type != "tool_result" || !part.IsError {
+			t.Fatalf("result %d = %+v, want an isError tool_result", i, part)
+		}
+	}
+	var resultEvents int
+	for _, event := range events {
+		if event.event == "tool_result" {
+			resultEvents++
+		}
+	}
+	if resultEvents != 3 {
+		t.Fatalf("tool_result events = %d, want 3", resultEvents)
+	}
+}

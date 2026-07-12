@@ -47,17 +47,17 @@ type LoopConfig struct {
 	// the provider (persistence is never pruned). Env:
 	// CHAT_HISTORY_TOKEN_BUDGET.
 	HistoryTokenBudget int
+	// RetryBaseDelay seeds the exponential backoff between provider
+	// attempts. Internal knob (no env); tests shrink it.
+	RetryBaseDelay time.Duration
 }
 
 const (
 	defaultMaxSteps            = 10
 	defaultProviderMaxAttempts = 3
 	defaultToolConcurrency     = 4
+	defaultRetryBaseDelay      = 500 * time.Millisecond
 )
-
-// retryBaseDelay seeds the exponential backoff; a package var so tests can
-// shrink it.
-var retryBaseDelay = 500 * time.Millisecond
 
 func NewLoop(repo Repository, agentsRepo agents.Repository, providers llmruntime.ProviderSet,
 	executor toolexec.Executor, trace llmtrace.Recorder, logger *slog.Logger, cfg LoopConfig) Loop {
@@ -69,6 +69,9 @@ func NewLoop(repo Repository, agentsRepo agents.Repository, providers llmruntime
 	}
 	if cfg.HistoryTokenBudget < 1 {
 		cfg.HistoryTokenBudget = defaultTokenBudget
+	}
+	if cfg.RetryBaseDelay <= 0 {
+		cfg.RetryBaseDelay = defaultRetryBaseDelay
 	}
 	return Loop{repo: repo, agents: agentsRepo, providers: providers, executor: executor,
 		trace: trace, logger: logger, cfg: cfg}
@@ -222,7 +225,7 @@ func (l Loop) chatStep(ctx context.Context, conversation Conversation, provider 
 			return result, costUSD, chatErr
 		}
 
-		delay := retryDelay(attempt, chatErr)
+		delay := retryDelay(attempt, l.cfg.RetryBaseDelay, chatErr)
 		l.logger.Warn("provider call failed; retrying",
 			"provider", provider.ID(), "conversationId", conversation.ID,
 			"attempt", attempt, "maxAttempts", l.cfg.ProviderMaxAttempts,
@@ -237,8 +240,8 @@ func (l Loop) chatStep(ctx context.Context, conversation Conversation, provider 
 
 // retryDelay is exponential backoff with jitter (+0..50%); a provider
 // Retry-After wins when it asks for a longer wait.
-func retryDelay(attempt int, err error) time.Duration {
-	delay := retryBaseDelay << (attempt - 1)
+func retryDelay(attempt int, base time.Duration, err error) time.Duration {
+	delay := base << (attempt - 1)
 	delay += time.Duration(rand.Int64N(int64(delay)/2 + 1))
 	if after := llmruntime.RetryAfterOf(err); after > delay {
 		delay = after
@@ -273,7 +276,24 @@ func (l Loop) executeTools(ctx context.Context, conversation Conversation,
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			semaphore <- struct{}{}
+			// Fail fast when the stream context is already gone instead of
+			// queueing behind the semaphore: the call becomes an isError
+			// tool_result, same isolated-failure pattern as any tool error.
+			select {
+			case semaphore <- struct{}{}:
+			case <-ctx.Done():
+				part := llmruntime.Part{Type: "tool_result", ToolUseID: use.ID, Name: use.Name,
+					IsError: true, Content: errorContent("tool call canceled: " + ctx.Err().Error())}
+				emit("tool_result", map[string]any{
+					"toolUseId": part.ToolUseID,
+					"name":      use.Name,
+					"input":     json.RawMessage(use.Input),
+					"content":   json.RawMessage(part.Content),
+					"isError":   true,
+				})
+				results[i] = part
+				return
+			}
 			defer func() { <-semaphore }()
 
 			part := l.executeTool(ctx, conversation, specs, use)
