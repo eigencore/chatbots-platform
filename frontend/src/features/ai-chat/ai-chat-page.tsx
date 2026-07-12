@@ -8,6 +8,7 @@ import { Card, CardContent } from '../../components/ui/card'
 import { Drawer } from '../../components/ui/drawer'
 import { EmptyState } from '../../components/ui/empty-state'
 import { Input } from '../../components/ui/input'
+import { MarkdownContent } from '../../components/ui/markdown-content'
 import { Select } from '../../components/ui/select'
 import { Skeleton } from '../../components/ui/skeleton'
 import { Textarea } from '../../components/ui/textarea'
@@ -251,7 +252,7 @@ function MessageBubble({ message }: { message: ChatMessage }) {
 }
 
 function MessagePartView({ part }: { part: MessagePart }) {
-  if (part.type === 'text') return <div className="whitespace-pre-wrap">{part.text}</div>
+  if (part.type === 'text') return <MarkdownContent value={part.text} />
   if (part.type === 'tool_use') {
     return <ToolDetails title={`Tool use: ${part.name}`} value={part.input} />
   }
@@ -262,7 +263,7 @@ function StreamingBubble({ state }: { state: StreamingChatState }) {
   return (
     <div className="flex justify-start">
       <div className="max-w-[82%] space-y-3 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--card)] p-3 text-sm leading-6 text-[var(--foreground)]">
-        <div className="whitespace-pre-wrap">{state.text || 'Thinking...'}</div>
+        <MarkdownContent value={state.text || 'Thinking...'} />
         {state.tools.map((tool) => <ToolDetails key={tool.id} title={`${tool.pending ? 'Calling' : 'Tool'}: ${tool.name}`} value={{ input: tool.input, result: tool.content, pending: tool.pending }} />)}
         <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--muted-foreground)]">
           streaming / {state.model ?? 'model pending'} / {state.usage ? `${state.usage.inputTokens ?? 0}+${state.usage.outputTokens ?? 0} tokens / $${(state.usage.costUsd ?? 0).toFixed(4)}` : 'usage pending'}

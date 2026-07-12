@@ -1,6 +1,7 @@
 import { Code2, FileText, Rows3 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
+import { MarkdownContent } from '../../components/ui/markdown-content'
 import { cn } from '../../lib/utils'
 import type { PromptEditorMode } from './prompt.schema'
 
@@ -197,29 +198,7 @@ function MarkdownPreview({ value }: { value: string }) {
     return <div className="p-6 text-sm text-[var(--muted)]">Preview will appear here.</div>
   }
 
-  return <div className="min-h-[390px] overflow-auto p-5 text-[var(--foreground)]">{renderMarkdown(value)}</div>
-}
-
-function renderMarkdown(value: string): ReactNode[] {
-  return value.split('\n').map((line, index) => {
-    if (line.startsWith('# ')) {
-      return <h1 className="text-lg font-semibold tracking-[-0.03em] text-[var(--foreground)]" key={index}>{line.slice(2)}</h1>
-    }
-
-    if (line.startsWith('## ')) {
-      return <h2 className="pt-2 text-sm font-semibold uppercase tracking-[0.14em] text-[var(--accent)]" key={index}>{line.slice(3)}</h2>
-    }
-
-    if (line.startsWith('- ')) {
-      return <div className="flex gap-2 text-sm text-[var(--muted)]" key={index}><span className="text-[var(--accent)]">■</span><span>{line.slice(2)}</span></div>
-    }
-
-    if (line.trim().length === 0) {
-      return <div className="h-2" key={index} />
-    }
-
-    return <p className="text-sm leading-6 text-[var(--muted)]" key={index}>{renderVariables(line)}</p>
-  })
+  return <MarkdownContent className="min-h-[390px] overflow-auto p-5 text-[var(--foreground)]" value={value} />
 }
 
 function renderXml(value: string): ReactNode[] {
