@@ -132,7 +132,7 @@ func (r Repository) ReplaceCapabilities(ctx context.Context, workspaceID, agentV
 			enabled = *req.Enabled
 		}
 		config := req.ConfigJSON
-		if len(config) == 0 || !json.Valid(config) {
+		if len(config) == 0 {
 			config = json.RawMessage(`{}`)
 		}
 		if _, err := tx.Exec(ctx, `
@@ -155,6 +155,11 @@ func (r Repository) ReplaceCapabilities(ctx context.Context, workspaceID, agentV
 func (r Repository) validateCapability(ctx context.Context, workspaceID string, req CapabilityRequest) error {
 	if req.CapabilityID == "" {
 		return fmt.Errorf("%w: capabilityId is required", ErrCapabilityInvalid)
+	}
+	// Explicit rejection instead of silent coercion to {} (repo rule: no
+	// silent failures). Empty means "default {}"; present means valid JSON.
+	if len(req.ConfigJSON) > 0 && !json.Valid(req.ConfigJSON) {
+		return fmt.Errorf("%w: configJson must be valid JSON", ErrCapabilityInvalid)
 	}
 	switch req.CapabilityType {
 	case "tool":

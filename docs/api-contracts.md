@@ -151,7 +151,7 @@ AgentCapabilityRequest = {
   capabilityType: string, capabilityId: string,
   capabilityVersionId?: string | null,
   enabled?: boolean,                    // default true
-  configJson?: unknown                  // default {}
+  configJson?: unknown                  // default {}; must be valid JSON when present (else 400)
 }
 ```
 

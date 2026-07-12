@@ -136,6 +136,7 @@ func TestReplaceCapabilities(t *testing.T) {
 			{"unknown mcp", CapabilityRequest{CapabilityType: "mcp_server", CapabilityID: "mcp_missing"}},
 			{"kb with version pin", CapabilityRequest{CapabilityType: "knowledge_base", CapabilityID: fx.kbID, CapabilityVersionID: &fx.version}},
 			{"tool version of another tool", CapabilityRequest{CapabilityType: "tool", CapabilityID: fx.tool.ID, CapabilityVersionID: &fx.version}},
+			{"invalid configJson", CapabilityRequest{CapabilityType: "tool", CapabilityID: fx.tool.ID, ConfigJSON: []byte(`{not json`)}},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
