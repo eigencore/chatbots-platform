@@ -86,6 +86,7 @@ func (p *AnthropicProvider) Chat(ctx context.Context, req ChatRequest, onEvent f
 			return ChatResult{}, &ProviderError{
 				Provider: "anthropic", Status: apiErr.StatusCode,
 				RetryAfter: retryAfterFromResponse(apiErr.Response), Message: err.Error(),
+				Err: err, // keep the SDK error reachable via errors.Is/As
 			}
 		}
 		return ChatResult{}, fmt.Errorf("anthropic: %w", err)

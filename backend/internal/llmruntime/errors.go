@@ -19,11 +19,18 @@ type ProviderError struct {
 	Status     int
 	RetryAfter time.Duration // parsed Retry-After header; 0 when absent
 	Message    string
+	// Err preserves the underlying Go error when one exists (e.g. the
+	// Anthropic SDK's *anthropic.Error), so errors.Is/As keep reaching the
+	// original cause through Unwrap. Nil for raw-HTTP providers where the
+	// failure is only a status + body.
+	Err error
 }
 
 func (e *ProviderError) Error() string {
 	return fmt.Sprintf("%s: upstream returned %d: %s", e.Provider, e.Status, e.Message)
 }
+
+func (e *ProviderError) Unwrap() error { return e.Err }
 
 // Retryable reports whether the upstream status is worth retrying.
 func (e *ProviderError) Retryable() bool {

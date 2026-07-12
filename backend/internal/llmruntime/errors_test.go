@@ -114,3 +114,39 @@ func TestOpenAIRateLimitIsTypedProviderError(t *testing.T) {
 		t.Fatalf("RetryAfterOf = %v, want 2s", RetryAfterOf(err))
 	}
 }
+
+func TestProviderErrorUnwrap(t *testing.T) {
+	cause := errors.New("original SDK failure")
+	wrapped := fmt.Errorf("step: %w", &ProviderError{Provider: "anthropic", Status: 529, Message: "overloaded", Err: cause})
+
+	if !errors.Is(wrapped, cause) {
+		t.Fatal("errors.Is must reach the original cause through ProviderError.Unwrap")
+	}
+	var providerErr *ProviderError
+	if !errors.As(wrapped, &providerErr) || providerErr.Status != 529 {
+		t.Fatalf("errors.As(ProviderError) = %+v", providerErr)
+	}
+	// Retry classification still keyed on the ProviderError itself.
+	if !IsRetryable(wrapped) {
+		t.Fatal("wrapped 529 must stay retryable")
+	}
+
+	// A ProviderError without an underlying error unwraps to nil and does
+	// not accidentally match unrelated sentinels.
+	bare := &ProviderError{Provider: "openai", Status: 400, Message: "bad request"}
+	if bare.Unwrap() != nil {
+		t.Fatalf("Unwrap() = %v, want nil", bare.Unwrap())
+	}
+	if errors.Is(bare, cause) {
+		t.Fatal("bare ProviderError must not match an unrelated cause")
+	}
+}
+
+func TestProviderErrorDoesNotMaskContextCancellation(t *testing.T) {
+	// A ProviderError wrapping a context error must not be retried even if
+	// its status looks transient: the caller's budget is gone.
+	err := &ProviderError{Provider: "x", Status: 500, Message: "cut mid-flight", Err: context.Canceled}
+	if IsRetryable(err) {
+		t.Fatal("a provider error carrying context.Canceled must not be retryable")
+	}
+}
