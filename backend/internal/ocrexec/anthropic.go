@@ -6,6 +6,8 @@ import (
 	"fmt"
 
 	"github.com/anthropics/anthropic-sdk-go"
+
+	"github.com/aleon/chatbots-platform/backend/internal/modelid"
 )
 
 // AnthropicProvider extracts via the official SDK using forced tool use: the
@@ -27,7 +29,7 @@ func (p *AnthropicProvider) ID() string { return "anthropic" }
 const extractionToolName = "record_extraction"
 
 func (p *AnthropicProvider) Extract(ctx context.Context, req ExtractRequest) (ExtractResult, error) {
-	_, model, err := SplitModelID(req.ModelID)
+	_, model, err := modelid.Split(req.ModelID)
 	if err != nil {
 		return ExtractResult{}, err
 	}

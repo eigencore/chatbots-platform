@@ -7,7 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
+
+	"github.com/aleon/chatbots-platform/backend/internal/modelid"
 )
 
 // ExtractRequest is one attempt against one model.
@@ -34,15 +35,6 @@ type VisionProvider interface {
 	Extract(ctx context.Context, req ExtractRequest) (ExtractResult, error)
 }
 
-// SplitModelID splits "provider/model" into its parts.
-func SplitModelID(modelID string) (provider string, model string, err error) {
-	parts := strings.SplitN(modelID, "/", 2)
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return "", "", fmt.Errorf("model id %q must have the form provider/model", modelID)
-	}
-	return parts[0], parts[1], nil
-}
-
 type ProviderSet map[string]VisionProvider
 
 func NewProviderSet(providers ...VisionProvider) ProviderSet {
@@ -54,7 +46,7 @@ func NewProviderSet(providers ...VisionProvider) ProviderSet {
 }
 
 func (s ProviderSet) For(modelID string) (VisionProvider, string, error) {
-	providerID, model, err := SplitModelID(modelID)
+	providerID, model, err := modelid.Split(modelID)
 	if err != nil {
 		return nil, "", err
 	}

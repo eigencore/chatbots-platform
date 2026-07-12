@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"os"
+
+	"github.com/aleon/chatbots-platform/backend/internal/modelid"
 )
 
 // OpenAIEmbedder calls the OpenAI embeddings API (raw HTTP).
@@ -34,7 +36,7 @@ func (e *OpenAIEmbedder) Embed(ctx context.Context, req EmbedRequest) ([][]float
 	if e.apiKey == "" {
 		return nil, fmt.Errorf("openai: OPENAI_API_KEY is not configured")
 	}
-	_, model, err := SplitModelID(req.ModelID)
+	_, model, err := modelid.Split(req.ModelID)
 	if err != nil {
 		return nil, err
 	}

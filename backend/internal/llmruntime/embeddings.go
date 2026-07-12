@@ -3,6 +3,8 @@ package llmruntime
 import (
 	"context"
 	"fmt"
+
+	"github.com/aleon/chatbots-platform/backend/internal/modelid"
 )
 
 // EmbedRequest is one batched embedding call. Callers guarantee the batch
@@ -24,7 +26,7 @@ type Embedder interface {
 type EmbedderSet map[string]Embedder
 
 func (s EmbedderSet) For(modelID string) (Embedder, error) {
-	providerID, _, err := SplitModelID(modelID)
+	providerID, _, err := modelid.Split(modelID)
 	if err != nil {
 		return nil, err
 	}

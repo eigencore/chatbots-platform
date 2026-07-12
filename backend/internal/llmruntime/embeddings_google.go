@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+
+	"github.com/aleon/chatbots-platform/backend/internal/modelid"
 )
 
 // GoogleEmbedder calls the Gemini batchEmbedContents API (raw HTTP).
@@ -35,7 +37,7 @@ func (e *GoogleEmbedder) Embed(ctx context.Context, req EmbedRequest) ([][]float
 	if e.apiKey == "" {
 		return nil, fmt.Errorf("google: GOOGLE_API_KEY is not configured")
 	}
-	_, model, err := SplitModelID(req.ModelID)
+	_, model, err := modelid.Split(req.ModelID)
 	if err != nil {
 		return nil, err
 	}

@@ -57,6 +57,8 @@ The history sent to providers is pruned to `CHAT_HISTORY_TOKEN_BUDGET` (default 
 
 ## Open (need a real decision)
 
+- **Unify chat vs vision provider hierarchies** — `llmruntime.Provider` (chat streaming + tools) and `ocrexec.VisionProvider` (multimodal structured output) remain two parallel families per provider, now sharing `internal/modelid` (id parsing) and `internal/llmtrace` (costing). Design sketch for the eventual unification: one `internal/llm providers` package exposing per-provider clients with capability interfaces (`Chatter`, `Embedder`, `Extractor`) implemented on a single client struct per vendor — shared: auth/env config, base URLs, HTTP client, error typing (`ProviderError`), retry classification, tracing hooks; NOT shared: request/response mapping (streaming SSE accumulation vs one-shot structured output are genuinely different protocols) and the OCR fallback-chain logic, which stays in ocrexec. Not done this round: it touches every provider file across two runtimes for zero behavior change, and the OCR redesign may still reshape VisionProvider (pdf inputs, multi-page). Trigger to revisit: adding a fourth provider or per-org `secret_ref` key resolution (which would otherwise be implemented twice).
+
 - **Prompts audit unification** — every domain (agents, tools, ocr, skills, channels, mcp-servers, knowledge-bases, contacts) writes to `audit_events`; prompts keep their own dedicated `prompt_audit_events` + git mirror. Decide whether prompts should dual-write to the global feed.
 
 - **In-house LLM trace/span storage design** — partially closed 2026-07-11: the `llm_calls` trace table ships with AI chat (see api-contracts.md as it lands); the full span-correlation + UI design remains open (architecture.md §7).

@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/aleon/chatbots-platform/backend/internal/modelid"
 )
 
 // Part is one typed chunk of a message — the same shape persisted in
@@ -81,7 +83,7 @@ type Provider interface {
 type ProviderSet map[string]Provider
 
 func (s ProviderSet) For(modelID string) (Provider, error) {
-	providerID, _, err := SplitModelID(modelID)
+	providerID, _, err := modelid.Split(modelID)
 	if err != nil {
 		return nil, err
 	}
@@ -90,15 +92,6 @@ func (s ProviderSet) For(modelID string) (Provider, error) {
 		return nil, fmt.Errorf("llmruntime: no provider registered for %q", providerID)
 	}
 	return provider, nil
-}
-
-// SplitModelID splits "anthropic/claude-sonnet-5" into provider and model.
-func SplitModelID(modelID string) (provider string, model string, err error) {
-	provider, model, found := strings.Cut(modelID, "/")
-	if !found || provider == "" || model == "" {
-		return "", "", fmt.Errorf("llmruntime: model id %q must be provider/model", modelID)
-	}
-	return provider, model, nil
 }
 
 // TextOf concatenates the text parts of a message — convenience for titles

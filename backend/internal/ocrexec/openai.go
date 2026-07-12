@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/aleon/chatbots-platform/backend/internal/modelid"
 )
 
 // OpenAIProvider extracts via the Chat Completions API with
@@ -33,7 +35,7 @@ func (p *OpenAIProvider) Extract(ctx context.Context, req ExtractRequest) (Extra
 	if p.apiKey == "" {
 		return ExtractResult{}, fmt.Errorf("openai: OPENAI_API_KEY is not configured")
 	}
-	_, model, err := SplitModelID(req.ModelID)
+	_, model, err := modelid.Split(req.ModelID)
 	if err != nil {
 		return ExtractResult{}, err
 	}

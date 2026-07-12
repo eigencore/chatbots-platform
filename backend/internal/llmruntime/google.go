@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"os"
 	"strings"
+
+	"github.com/aleon/chatbots-platform/backend/internal/modelid"
 )
 
 // GoogleProvider streams via the Gemini streamGenerateContent API
@@ -45,7 +47,7 @@ func (p *GoogleProvider) Chat(ctx context.Context, req ChatRequest, onEvent func
 	if p.apiKey == "" {
 		return ChatResult{}, fmt.Errorf("google: GOOGLE_API_KEY is not configured")
 	}
-	_, model, err := SplitModelID(req.ModelID)
+	_, model, err := modelid.Split(req.ModelID)
 	if err != nil {
 		return ChatResult{}, err
 	}

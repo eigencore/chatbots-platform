@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/aleon/chatbots-platform/backend/internal/llmtrace"
 	"github.com/aleon/chatbots-platform/backend/internal/safehttp"
 )
 
@@ -171,7 +172,9 @@ func (r *Runner) loadState(ctx context.Context, runID string) (runState, error) 
 }
 
 func (r *Runner) persistSuccess(ctx context.Context, runID string, state runState, modelID string, result ExtractResult, attempts []Attempt) error {
-	cost, err := r.costUSD(ctx, state.WorkspaceID, modelID, result.InputTokens, result.OutputTokens)
+	// Single costing source: llmtrace prices against model_prices (workspace
+	// override wins; no row means NULL, never a guess).
+	cost, err := llmtrace.NewRecorder(r.pool).CostUSD(ctx, state.WorkspaceID, modelID, result.InputTokens, result.OutputTokens)
 	if err != nil {
 		return err
 	}
@@ -210,26 +213,6 @@ func (r *Runner) persistAttempts(ctx context.Context, runID string, attempts []A
 	}
 	_, err = r.pool.Exec(ctx, `UPDATE ocr_runs SET attempts_json=$2 WHERE id=$1`, runID, attemptsJSON)
 	return err
-}
-
-// costUSD prices tokens against model_prices: the workspace override wins
-// over the platform default; no row means unknown cost (NULL), never a guess.
-func (r *Runner) costUSD(ctx context.Context, workspaceID, modelID string, inputTokens, outputTokens int) (*float64, error) {
-	var inputPrice, outputPrice float64
-	err := r.pool.QueryRow(ctx, `
-		SELECT input_usd_per_mtok, output_usd_per_mtok FROM model_prices
-		WHERE model_id = $1 AND (workspace_id = $2 OR visibility = 'platform')
-		ORDER BY (workspace_id = $2) DESC NULLS LAST
-		LIMIT 1
-	`, modelID, workspaceID).Scan(&inputPrice, &outputPrice)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	cost := (float64(inputTokens)*inputPrice + float64(outputTokens)*outputPrice) / 1_000_000
-	return &cost, nil
 }
 
 func modelChain(state runState) ([]string, error) {

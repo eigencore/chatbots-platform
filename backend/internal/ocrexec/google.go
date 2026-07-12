@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"os"
 	"time"
+
+	"github.com/aleon/chatbots-platform/backend/internal/modelid"
 )
 
 // GoogleProvider extracts via the Gemini generateContent API with
@@ -34,7 +36,7 @@ func (p *GoogleProvider) Extract(ctx context.Context, req ExtractRequest) (Extra
 	if p.apiKey == "" {
 		return ExtractResult{}, fmt.Errorf("google: GOOGLE_API_KEY is not configured")
 	}
-	_, model, err := SplitModelID(req.ModelID)
+	_, model, err := modelid.Split(req.ModelID)
 	if err != nil {
 		return ExtractResult{}, err
 	}

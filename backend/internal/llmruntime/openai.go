@@ -11,6 +11,8 @@ import (
 	"os"
 	"sort"
 	"strings"
+
+	"github.com/aleon/chatbots-platform/backend/internal/modelid"
 )
 
 // OpenAIProvider streams via the Chat Completions API (raw HTTP + SSE).
@@ -38,7 +40,7 @@ func (p *OpenAIProvider) Chat(ctx context.Context, req ChatRequest, onEvent func
 	if p.apiKey == "" {
 		return ChatResult{}, fmt.Errorf("openai: OPENAI_API_KEY is not configured")
 	}
-	_, model, err := SplitModelID(req.ModelID)
+	_, model, err := modelid.Split(req.ModelID)
 	if err != nil {
 		return ChatResult{}, err
 	}

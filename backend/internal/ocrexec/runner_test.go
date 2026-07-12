@@ -29,32 +29,6 @@ func (f *fakeProvider) Extract(_ context.Context, req ExtractRequest) (ExtractRe
 	return f.result, nil
 }
 
-func TestSplitModelID(t *testing.T) {
-	tests := []struct {
-		input        string
-		wantProvider string
-		wantModel    string
-		wantErr      bool
-	}{
-		{input: "anthropic/claude-sonnet-5", wantProvider: "anthropic", wantModel: "claude-sonnet-5"},
-		{input: "openai/gpt-4.1", wantProvider: "openai", wantModel: "gpt-4.1"},
-		{input: "claude-sonnet-5", wantErr: true},
-		{input: "/model", wantErr: true},
-		{input: "provider/", wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.input, func(t *testing.T) {
-			provider, model, err := SplitModelID(tt.input)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("SplitModelID(%q) error = %v, wantErr %v", tt.input, err, tt.wantErr)
-			}
-			if err == nil && (provider != tt.wantProvider || model != tt.wantModel) {
-				t.Fatalf("SplitModelID(%q) = (%q, %q)", tt.input, provider, model)
-			}
-		})
-	}
-}
-
 func seedRun(t *testing.T, pool *pgxpool.Pool, ws string, providerConfig, fallbackPolicy string) string {
 	t.Helper()
 	ctx := context.Background()

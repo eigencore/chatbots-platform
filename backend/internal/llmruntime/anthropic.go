@@ -7,6 +7,8 @@ import (
 	"fmt"
 
 	"github.com/anthropics/anthropic-sdk-go"
+
+	"github.com/aleon/chatbots-platform/backend/internal/modelid"
 )
 
 // AnthropicProvider streams via the official SDK's Messages API.
@@ -25,7 +27,7 @@ func (p *AnthropicProvider) ID() string { return "anthropic" }
 const anthropicDefaultMaxTokens = 4096
 
 func (p *AnthropicProvider) Chat(ctx context.Context, req ChatRequest, onEvent func(StreamEvent)) (ChatResult, error) {
-	_, model, err := SplitModelID(req.ModelID)
+	_, model, err := modelid.Split(req.ModelID)
 	if err != nil {
 		return ChatResult{}, err
 	}
