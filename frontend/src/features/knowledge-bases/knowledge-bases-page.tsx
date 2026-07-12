@@ -77,11 +77,16 @@ export function KnowledgeBasesPage() {
   const [source, setSource] = useState<SourceFilter>('all')
   const [status, setStatus] = useState<StatusFilter>('all')
   const [selectedKnowledgeBaseId, setSelectedKnowledgeBaseId] = useState<string | null>(null)
+  // Drawer visibility is its own state: selectedKnowledgeBaseId falls back to
+  // the first KB (the Documents/RAG tabs always need a current KB), so tying
+  // the drawer to it would keep it permanently open.
+  const [detailKnowledgeBaseId, setDetailKnowledgeBaseId] = useState<string | null>(null)
   const [editingKnowledgeBase, setEditingKnowledgeBase] = useState<KnowledgeBase | null>(null)
   const [formOpen, setFormOpen] = useState(false)
   const knowledgeBasesQuery = useKnowledgeBases({ query, source, status })
   const knowledgeBases = knowledgeBasesQuery.data ?? EMPTY_KNOWLEDGE_BASES
   const selectedKnowledgeBase = knowledgeBases.find((knowledgeBase) => knowledgeBase.id === selectedKnowledgeBaseId) ?? knowledgeBases[0] ?? null
+  const detailKnowledgeBase = knowledgeBases.find((knowledgeBase) => knowledgeBase.id === detailKnowledgeBaseId) ?? null
   const summary = useMemo(() => buildSummary(knowledgeBases), [knowledgeBases])
 
   useEffect(() => {
@@ -118,7 +123,7 @@ export function KnowledgeBasesPage() {
             isLoading={knowledgeBasesQuery.isLoading}
             onClearFilters={() => { setQuery(''); setSource('all'); setStatus('all') }}
             onEdit={(knowledgeBase) => { setEditingKnowledgeBase(knowledgeBase); setFormOpen(true) }}
-            onSelect={setSelectedKnowledgeBaseId}
+            onSelect={(knowledgeBaseId) => { setSelectedKnowledgeBaseId(knowledgeBaseId); setDetailKnowledgeBaseId(knowledgeBaseId) }}
             query={query}
             setQuery={setQuery}
             setSource={setSource}
@@ -132,7 +137,7 @@ export function KnowledgeBasesPage() {
         {activeView === 'rag' ? <RagSearchPanel knowledgeBase={selectedKnowledgeBase} knowledgeBases={knowledgeBases} onSelectKnowledgeBase={setSelectedKnowledgeBaseId} /> : null}
       </Card>
 
-      <KnowledgeBaseDrawer knowledgeBase={selectedKnowledgeBase} onClose={() => setSelectedKnowledgeBaseId(null)} onEdit={(knowledgeBase) => { setEditingKnowledgeBase(knowledgeBase); setFormOpen(true) }} />
+      <KnowledgeBaseDrawer knowledgeBase={detailKnowledgeBase} onClose={() => setDetailKnowledgeBaseId(null)} onEdit={(knowledgeBase) => { setEditingKnowledgeBase(knowledgeBase); setFormOpen(true) }} />
       <KnowledgeBaseFormDrawer knowledgeBase={editingKnowledgeBase} onClose={() => { setEditingKnowledgeBase(null); setFormOpen(false) }} open={formOpen} />
     </div>
   )
