@@ -47,6 +47,10 @@ Code review of the auth/chat/RAG/MCP round surfaced four issues, fixed as follow
 - **Tenant-supplied URL fetches are public-network only** (`internal/safehttp`, used by KB ingestion and OCR): the dial hook rejects loopback/private/link-local (incl. the cloud metadata IP) after DNS resolution, closing the SSRF read-primitive. Consequence: url-sourced documents cannot point at localhost in local dev — use text documents instead. Reverse: an allowlist flag if a legitimate internal-fetch use case appears.
 - **Register bootstrap TOCTOU** (two concurrent first-registers could both bootstrap) — accepted as-is: deployment-time-only window, negligible in practice. Revisit with an advisory lock if it ever matters.
 
+### 2026-07-11 — Capabilities API: PUT full replacement (vs PATCH incremental)
+
+`PUT /agents/{id}/versions/{version}/capabilities` replaces the whole list atomically instead of offering incremental PATCH/POST-per-row endpoints. Rationale: the capability list is small (units, not hundreds), the natural UI is "edit the set and save", full replacement makes the operation idempotent and trivially auditable (one event per save), and it avoids diff semantics (what does PATCH mean for a removed row vs a disabled one?). Cost: read-modify-write races between two concurrent editors resolve as last-write-wins — acceptable at this scale. Reverse: add `PATCH /capabilities/{capId}` for per-row toggles later; the PUT contract stays valid alongside it.
+
 ## Open (need a real decision)
 
 - **Prompts audit unification** — every domain (agents, tools, ocr, skills, channels, mcp-servers, knowledge-bases, contacts) writes to `audit_events`; prompts keep their own dedicated `prompt_audit_events` + git mirror. Decide whether prompts should dual-write to the global feed.

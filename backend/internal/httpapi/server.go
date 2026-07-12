@@ -49,6 +49,8 @@ func NewServer(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger) http.
 	mux.HandleFunc("GET /api/v1/agents/{id}", agentsHandler.Get)
 	mux.HandleFunc("PATCH /api/v1/agents/{id}", agentsHandler.Update)
 	mux.HandleFunc("DELETE /api/v1/agents/{id}", agentsHandler.Delete)
+	mux.HandleFunc("GET /api/v1/agents/{id}/versions/{version}/capabilities", agentsHandler.ListCapabilities)
+	mux.HandleFunc("PUT /api/v1/agents/{id}/versions/{version}/capabilities", agentsHandler.ReplaceCapabilities)
 
 	toolsHandler := tools.NewHandler(pool, workspaceID)
 	mux.HandleFunc("GET /api/v1/tools", toolsHandler.List)

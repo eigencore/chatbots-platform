@@ -94,6 +94,8 @@ Model    = { contextWindow: number, id: string, label: string, recommendedFor: s
 | `GET /api/v1/agents/{id}` | — | `200` → `Agent` \| `404` |
 | `PATCH /api/v1/agents/{id}` | `UpdateAgentRequest` (`name` required) | `200` → `Agent` \| `404` |
 | `DELETE /api/v1/agents/{id}` | — | `200` → `{"status":"archived"}` \| `404` |
+| `GET /api/v1/agents/{id}/versions/{version}/capabilities` | — | `200` → `AgentCapability[]` \| `404` agent/version unknown |
+| `PUT /api/v1/agents/{id}/versions/{version}/capabilities` | `AgentCapabilityRequest[]` (bare array) | `200` → `AgentCapability[]` \| `400` invalid entry \| `404` \| `422` type not executable yet |
 
 - **PATCH always creates a new version**: the `agents` row metadata is updated in place and a new `agent_versions` row (`version = latest + 1`) is inserted from `request.version`. The response's `latestVersion` reflects the new version. Omitted `version` fields fall back to the same defaults as create (they do NOT inherit the previous version's values — send the full desired version config).
 - **DELETE is a soft delete**: sets `status` to `"archived"`. Archived agents disappear from `GET` list/detail. Deleting an already-archived (or unknown) id returns `404`.
@@ -122,6 +124,34 @@ CreateAgentRequest = {
   }
 }
 UpdateAgentRequest = CreateAgentRequest   // slug is ignored on update (immutable)
+```
+
+### Agent version capabilities
+
+What an agent version can use at runtime: tools, knowledge bases, MCP servers. `{version}` is the **version number** (e.g. `1`), not the version id. **PUT is a full replacement** of the list (send the complete desired state — see DECISIONS-PENDING for PUT-vs-PATCH); it is atomic, and a validation failure leaves the previous list untouched.
+
+- `capabilityType`: `"tool" | "knowledge_base" | "mcp_server"` are accepted. `"skill" | "subagent" | "ocr_extractor"` exist in the schema but have **no runtime yet** → `422`.
+- `capabilityId` is validated against its own domain **in the request's workspace** (`tools` — workspace or platform-visibility rows, `knowledge_bases`, `mcp_servers`); unknown/cross-workspace ids → `400`.
+- `capabilityVersionId` (tools only) pins a specific `tool_versions` row; `null` means "latest". Knowledge bases and MCP servers are unversioned — sending a pin for them → `400`.
+- Duplicate `(capabilityType, capabilityId)` pairs in one request → `400`.
+- Attaching a `knowledge_base` capability exposes the native `kb.search` tool to the agent, restricted to the attached KBs (see AI Chat).
+
+```ts
+AgentCapability = {
+  id: string, agentVersionId: string,
+  capabilityType: string,               // "tool" | "knowledge_base" | "mcp_server" | (modeled: "skill" | "subagent" | "ocr_extractor")
+  capabilityId: string,
+  capabilityVersionId: string | null,   // tools only
+  enabled: boolean,
+  configJson: unknown,                  // reserved per-capability config (default {})
+  createdAt: string
+}
+AgentCapabilityRequest = {
+  capabilityType: string, capabilityId: string,
+  capabilityVersionId?: string | null,
+  enabled?: boolean,                    // default true
+  configJson?: unknown                  // default {}
+}
 ```
 
 ## Tools

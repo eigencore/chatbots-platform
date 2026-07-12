@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -69,11 +70,16 @@ func (h Handler) Create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h Handler) audit(r *http.Request, action, resourceID, resourceName string) {
+	h.auditWithPayload(r, action, resourceID, resourceName, nil)
+}
+
+func (h Handler) auditWithPayload(r *http.Request, action, resourceID, resourceName string, payload json.RawMessage) {
 	event := audit.FromRequest(r, h.workspaceID(r))
 	event.Action = action
 	event.ResourceType = "agent"
 	event.ResourceID = resourceID
 	event.ResourceName = resourceName
+	event.PayloadJSON = payload
 	audit.NewRecorder(h.pool).RecordOrLog(r.Context(), event)
 }
 
