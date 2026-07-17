@@ -78,8 +78,8 @@ export function AppShell() {
         </div>
       ) : null}
 
-      <div className={sidebarCollapsed ? 'lg:pl-14' : 'lg:pl-52'}>
-        <header className="sticky top-0 z-10 flex h-12 items-center justify-between border-b border-[var(--border)] bg-[var(--background)]/95 px-3 backdrop-blur sm:px-4">
+      <div className={sidebarCollapsed ? 'lg:pl-12' : 'lg:pl-56'}>
+        <header className="sticky top-0 z-10 flex h-10 items-center justify-between border-b border-[var(--border)] bg-[var(--card)]/95 px-3 backdrop-blur sm:px-4">
           <div className="flex items-center gap-3">
             <Button className="lg:hidden" onClick={() => setMobileNavOpen(true)} size="sm" variant="ghost">
               <PanelLeft className="h-4 w-4" />
@@ -89,13 +89,13 @@ export function AppShell() {
             </Button>
             <div className="relative" ref={workspaceMenuRef}>
               <button
-                className="flex items-center gap-3 rounded-[var(--radius)] border border-transparent px-2 py-1.5 text-left hover:border-[var(--border)] hover:bg-[var(--primary-soft)]"
+                className="flex items-center gap-2 rounded-[var(--radius)] border border-transparent px-2 py-1 text-left hover:border-[var(--border)] hover:bg-[var(--primary-soft)]"
                 onClick={() => setWorkspaceMenuOpen((open) => !open)}
                 type="button"
               >
                 <div>
                   <div className="text-xs font-medium text-[var(--foreground)]">{workspaceSlug}</div>
-                  <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--muted)]">{orgSlug}</div>
+                  <div className="text-[9px] text-[var(--muted)]">{orgSlug}</div>
                 </div>
                 <ChevronDown className={`h-4 w-4 text-[var(--muted)] transition-transform ${workspaceMenuOpen ? 'rotate-180' : ''}`} />
               </button>
@@ -115,7 +115,7 @@ export function AppShell() {
             <ThemeToggle />
           </div>
         </header>
-        <main className="mx-auto w-full max-w-7xl px-3 py-3 sm:px-4 lg:px-5">
+        <main className="w-full px-3 py-3 sm:px-4">
           <Outlet />
         </main>
       </div>
@@ -156,15 +156,15 @@ function Sidebar({ className = 'hidden lg:block', collapsed = false, currentOrg,
   }, [accountOpen])
 
   return (
-    <aside className={`fixed inset-y-0 left-0 bg-[var(--card)] ${collapsed ? 'w-14' : 'w-52'} ${className}`}>
+    <aside className={`fixed inset-y-0 left-0 bg-[var(--sidebar)] ${collapsed ? 'w-12' : 'w-56'} ${className}`}>
       <div className="pointer-events-none absolute bottom-0 right-0 top-0 z-0 w-px bg-[var(--border)]" />
-      <div className={`flex h-12 items-center border-b border-[var(--border)] ${collapsed ? 'justify-center px-1.5' : 'px-3'}`}>
+      <div className={`flex h-10 items-center border-b border-[var(--border)] ${collapsed ? 'justify-center px-1.5' : 'px-3'}`}>
         <EigenCoreMark showWordmark={!collapsed} />
       </div>
-      <div className={`absolute bottom-16 top-12 left-0 right-0 space-y-3 overflow-y-auto py-3 ${collapsed ? 'px-1.5' : 'pl-2 pr-0'}`}>
+      <div className={`absolute bottom-14 top-10 left-0 right-0 space-y-3 overflow-y-auto py-3 ${collapsed ? 'px-1.5' : 'px-2'}`}>
         {navItems.map((group) => (
           <nav key={group.label} aria-label={group.label} className="space-y-0.5">
-              <div className={`px-2 pb-1 font-mono text-[9px] uppercase tracking-[0.16em] text-[var(--muted-foreground)] ${collapsed ? 'sr-only' : ''}`}>
+            <div className={`px-2 pb-1 text-[9px] font-medium uppercase tracking-[0.08em] text-[var(--muted-foreground)] ${collapsed ? 'sr-only' : ''}`}>
               {group.label}
             </div>
             {group.items.map((item) => {
@@ -174,16 +174,16 @@ function Sidebar({ className = 'hidden lg:block', collapsed = false, currentOrg,
                   activeProps={{
                     className:
                       collapsed
-                        ? '!border-[var(--accent)] bg-[var(--background)] text-[var(--foreground)] ring-1 ring-[var(--accent)]/35 [&>svg]:text-[var(--accent)]'
-                        : 'relative z-10 !-mr-px rounded-r-none border-y border-l border-r-0 border-y-[var(--border)] border-l-[var(--border-strong)] bg-[var(--background)] text-[var(--foreground)] shadow-[inset_3px_0_0_var(--accent)] after:absolute after:-right-px after:bottom-[-1px] after:top-[-1px] after:w-px after:bg-[var(--background)]',
+                        ? '!border-[var(--accent)] bg-[var(--primary-soft)] text-[var(--accent)] ring-1 ring-[var(--accent)]/20 [&>svg]:text-[var(--accent)]'
+                        : '!border-transparent bg-[var(--primary-soft)] font-medium text-[var(--accent)] [&>svg]:text-[var(--accent)]',
                   }}
-                  className={`flex w-full items-center rounded-[var(--radius)] border border-transparent py-1.5 text-[13px] text-[var(--muted)] hover:bg-[var(--primary-soft)] hover:text-[var(--foreground)] ${collapsed ? 'justify-center px-1.5' : 'mr-2 gap-2 px-2'}`}
+                  className={`flex w-full items-center rounded-[var(--radius)] border border-transparent py-1.5 text-xs text-[var(--muted)] hover:bg-[var(--primary-soft)] hover:text-[var(--foreground)] ${collapsed ? 'justify-center px-1.5' : 'gap-2 px-2'}`}
                   key={item.path}
                   onClick={onNavigate}
                   params={{ orgSlug: currentOrg.slug, workspaceSlug: currentWorkspace.id }}
                   to={item.to}
                 >
-                  <Icon className="h-3.5 w-3.5" />
+                  <Icon className="h-3.5 w-3.5 stroke-[1.6]" />
                   {collapsed ? <span className="sr-only">{item.label}</span> : item.label}
                 </Link>
               )
@@ -191,14 +191,14 @@ function Sidebar({ className = 'hidden lg:block', collapsed = false, currentOrg,
           </nav>
         ))}
       </div>
-      <div className="absolute bottom-0 left-0 right-0 border-t border-[var(--border)] bg-[var(--card)] p-1.5" ref={accountMenuRef}>
+      <div className="absolute bottom-0 left-0 right-0 border-t border-[var(--border)] bg-[var(--sidebar)] p-1.5" ref={accountMenuRef}>
         {accountOpen ? <AccountPanel collapsed={collapsed} currentOrg={currentOrg} currentWorkspace={currentWorkspace} isAdmin={isAdmin} userEmail={userEmail} userName={userName} /> : null}
         <button
-          className={`flex w-full items-center rounded-[var(--radius)] border border-[var(--border)] bg-[var(--background)] p-1.5 text-left hover:bg-[var(--primary-soft)] ${collapsed ? 'justify-center' : 'gap-2'}`}
+          className={`flex w-full items-center rounded-[var(--radius)] border border-transparent p-1 text-left hover:bg-[var(--primary-soft)] ${collapsed ? 'justify-center' : 'gap-2'}`}
           onClick={() => setAccountOpen((open) => !open)}
           type="button"
         >
-          <div className="flex h-7 w-7 items-center justify-center rounded-[var(--radius)] bg-[var(--primary-soft)] text-[11px] font-semibold text-[var(--accent)]">
+          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--primary-soft)] text-[10px] font-semibold text-[var(--accent)]">
               {getInitials(userName)}
           </div>
           <div className={`min-w-0 flex-1 ${collapsed ? 'sr-only' : ''}`}>

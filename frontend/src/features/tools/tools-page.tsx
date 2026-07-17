@@ -68,7 +68,7 @@ export function ToolsPage() {
       ]} />
 
       <Card>
-        <CardHeader className="space-y-4">
+        <CardHeader className="space-y-2">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
             <div>
               <h2 className="text-base font-semibold">Workspace tools</h2>

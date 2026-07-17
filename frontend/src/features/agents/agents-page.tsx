@@ -68,7 +68,7 @@ export function AgentsPage() {
       ]} />
 
       <Card>
-        <CardHeader className="space-y-4">
+        <CardHeader className="space-y-2">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
             <div>
               <h2 className="text-base font-semibold">Workspace agents</h2>
@@ -125,16 +125,16 @@ export function AgentsPage() {
                   {agentsQuery.data.map((agent) => (
                     <TableRow className="hover:bg-[var(--primary-soft)]" key={agent.id}>
                       <TableCell onClick={() => setSelectedAgentId(agent.id)}>
-                        <div className="flex items-start gap-3">
+                        <div className="flex items-start gap-2">
                           <div
-                            className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius)] text-xs font-semibold text-white"
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius)] text-xs font-semibold text-white"
                             style={{ backgroundColor: agent.color }}
                           >
                             <AgentIcon name={agent.icon} />
                           </div>
                           <div>
                             <div className="font-medium text-[var(--foreground)]">{agent.name}</div>
-                            <div className="mt-1 max-w-80 truncate text-xs text-[var(--muted)]">{agent.description}</div>
+                            <div className="mt-0.5 max-w-80 truncate text-[11px] text-[var(--muted)]">{agent.description}</div>
                           </div>
                         </div>
                       </TableCell>

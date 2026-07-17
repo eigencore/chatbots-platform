@@ -9,8 +9,7 @@ import { AuthProvider } from '../features/auth/auth-context'
 export function AppProviders() {
   useEffect(() => {
     const storedTheme = window.localStorage.getItem('theme')
-    const prefersLight = window.matchMedia('(prefers-color-scheme: light)').matches
-    const shouldUseLight = storedTheme === 'light' || (!storedTheme && prefersLight)
+    const shouldUseLight = storedTheme !== 'dark'
     document.documentElement.classList.toggle('light', shouldUseLight)
   }, [])
 
