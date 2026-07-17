@@ -1,10 +1,10 @@
 # V2 Infrastructure Architecture
 
-Status: **proposed** — 2026-07-10
+Status: **design blueprint** — updated 2026-07-17
 Scope: service topology, multi-tenancy, data layer, async processing, LLM serving, observability, FinOps.
-Companion docs: [v1-lessons.md](./v1-lessons.md), [ocr-redesign.md](./ocr-redesign.md), [tools-redesign.md](./tools-redesign.md). Backend domain model: [../backend/docs/domain-model.md](../backend/docs/domain-model.md).
+Companion docs: [v1-lessons.md](./v1-lessons.md), [ocr-redesign.md](./ocr-redesign.md), [tools-redesign.md](./tools-redesign.md).
 
-This document captures the infrastructure decisions for the v2 platform, informed by an audit of v1 (`../ai-platform`). V1 file paths are cited as evidence so decisions stay traceable.
+The Go backend that originally implemented this design has been removed. The architecture decisions below remain valid as a blueprint for the rebuild — the language and implementation are open.
 
 ---
 
@@ -48,71 +48,72 @@ Beyond topology, v2 adopts four platform-wide rules distilled from v1's configur
 
 ## 3. Service topology: two services
 
-| Service | Binary | Responsibilities | Scaling |
-|---|---|---|---|
-| **`api`** | `cmd/api` (existing) | Control plane: CRUD, prompts, catalogs, settings. Also webhook ingestion (HMAC validation + enqueue — too cheap to justify its own service initially). **Never calls LLMs.** | CPU/RPS. `min_instances=1` here only. |
-| **`worker`** | `cmd/worker` (new) | Data plane: agent execution, OCR runs, KB sync. Consumes queues exclusively. | Queue depth. Can scale to zero. |
+| Service | Responsibilities | Scaling |
+|---|---|---|
+| **`api`** | Control plane: CRUD, prompts, catalogs, settings. Also webhook ingestion (HMAC validation + enqueue — too cheap to justify its own service initially). **Never calls LLMs.** | CPU/RPS. `min_instances=1`. |
+| **`worker`** | Data plane: agent execution, OCR runs, KB sync. Consumes queues exclusively. | Queue depth. Can scale to zero. |
 
-Same Go monorepo, two binaries. Go's concurrency model means one instance handles thousands of in-flight requests; v2 should need *fewer* instances than v1 despite doing more per instance.
+Two deployable units from one codebase. The implementation language is open — the previous Go implementation has been removed and will be rebuilt.
 
 Explicitly dropped from v1's topology:
 
 - **Gateway service** — Apigee / the load balancer already fills that role.
-- **Cloud Functions** — the `@cashea.app` signup gate moves into the backend once auth lands.
+- **Cloud Functions** — the signup gate moves into the backend once auth lands.
 - **Separate webhook/media/kb-sync services** — folded into `api` (ingestion) and `worker` (processing). The ingestion path gets extracted into its own service only if burst volume ever demands it; until then Apigee rate limiting (SpikeArrest) is the first line of defense.
 
-Deploys are selective per service from day one (trivial with two services), and staging must exist before anything is promoted to prod.
+Deploys are selective per service from day one, and staging must exist before anything is promoted to prod.
 
 ## 4. Data layer and multi-tenancy
 
-**Shared schema with tenant discriminator columns is the right call at this scale** — v2 already does this with `workspace_id`. Hardening on top:
+**Shared schema with tenant discriminator columns is the right call at this scale.** Hardening on top:
 
-1. **Add the Organization → Workspace hierarchy.** V2 currently has only `workspaces`; v1's two-level model is needed (one client, many workspaces). Every org-scoped table carries `organization_id`, workspace-scoped tables carry both.
+1. **Organization → Workspace hierarchy.** Every org-scoped table carries `organization_id`, workspace-scoped tables carry both.
 2. **Row-Level Security as defense in depth.** Each request sets `SET LOCAL app.org_id = ...`; RLS policies make a missing `WHERE` clause return zero rows instead of leaking cross-tenant data — the exact bug class v1 hit. Tradeoff: adds friction (every connection needs the `SET`); accepted, given v1's history.
-3. **Rule: never hold a DB connection across an LLM call.** The worker's pattern is: read state → release connection → call LLM → acquire connection → write. This removes the root cause of v1's connection exhaustion. Enforced by code review and by keeping LLM clients structurally separate from repository code.
+3. **Rule: never hold a DB connection across an LLM call.** The worker's pattern is: read state → release connection → call LLM → acquire connection → write. This removes the root cause of v1's connection exhaustion.
 4. **Cloud SQL sized honestly:** HA (regional) + automated backups in prod from day one; per-instance pool limits budgeted against real `max_connections` (PgBouncer if arithmetic gets tight); `statement_timeout` and per-query context timeouts everywhere.
-5. **Tenant configuration always lives in Postgres, never in code.** (The central lesson of v1's OCR — see companion doc.) Redis caches it with explicit invalidation, as v1's `context_cache` already did well.
+5. **Tenant configuration always lives in Postgres, never in code.** (The central lesson of v1's OCR — see companion doc.)
+
+Postgres (with pgvector) is the **only** stateful piece: queue, RAG index, sessions, LLM traces, and audit all live there. No Redis, no message broker, no external vector DB, no third-party observability.
 
 ## 5. Async processing and backpressure
 
 - **Cloud Tasks is the default queue** for all expensive work: it provides `max_concurrent_dispatches` (hard backpressure), retries with backoff, and per-queue rate control. This is the property whose absence caused v1's retry storms.
 - **Pub/Sub only where there is real fan-out** (multiple consumers of one event). When used, the worker consumes via **pull with bounded concurrency** — never push into an uncapped HTTP endpoint.
 - **Dead-letter queues instead of fake-200s.** A message failing N attempts lands in a DLQ with an alert. Nothing is silently dropped.
-- **Idempotency by design:** every task carries an operation ID; the worker deduplicates on it. This also addresses v1's ghost-message/outbox failure mode.
+- **Idempotency by design:** every task carries an operation ID; the worker deduplicates on it.
 
 ## 6. LLM serving
 
-- Direct multi-provider APIs (Anthropic, OpenAI, Google) as in v1, with per-provider fallback chains (v1's `fallback_llm.py` pattern worked — port the concept).
+- Direct multi-provider APIs (Anthropic, OpenAI, Google) with per-provider fallback chains.
 - Model routing is per-agent/per-node configuration stored in the DB, not code.
-- Provider API keys per organization via Secret Manager references (`secret_ref` columns already model this — never store secret values).
+- Provider API keys per organization via Secret Manager references (`secret_ref` columns — never store secret values).
 
 ## 7. Observability — no Langfuse, own tracing
 
-**Decision: v2 takes zero dependency on Langfuse** (v1 used it for prompt versioning and LLM traces). Consequences already absorbed:
+**Decision: v2 takes zero dependency on Langfuse** (v1 used it for prompt versioning and LLM traces).
 
-- **Prompt versioning**: solved natively — Postgres + the git mirror (`backend/internal/prompts/git.go`) replace Langfuse prompt management entirely.
-- **LLM trace/span storage, trace UI, and evals**: **pending design (open)**. We will build an in-house solution. Requirements sketch to be developed in a dedicated design doc:
+- **Prompt versioning**: solved natively — Postgres + a git mirror replace Langfuse prompt management entirely.
+- **LLM trace/span storage, trace UI, and evals**: **pending design (open)**. Requirements:
   - Persist every LLM call (prompt, response, tokens, latency, model, org/workspace, conversation ID) with PII-scrubbing hooks.
   - Correlate spans across a turn (webhook → queue → agent loop → tool calls → channel reply).
   - Queryable for debugging (per-conversation timeline) and aggregable for metrics.
-  - Likely shape: Postgres append-only tables partitioned by time to start; revisit columnar/analytical storage (e.g. BigQuery export) if volume demands.
-- Structured logging via `slog` (already in place) + Cloud Logging/Monitoring for infra-level signals.
+  - Likely shape: Postgres append-only tables partitioned by time to start; revisit columnar/analytical storage if volume demands.
+- Structured logging + Cloud Logging/Monitoring for infra-level signals.
 
 ## 8. FinOps from day one
 
-- A `usage` table records tokens **and computed USD cost** (tokens × per-model price table) per org/workspace/feature, written synchronously with each LLM call — not fire-and-forget, not delegated to a third party.
+- A `usage` table records tokens **and computed USD cost** (tokens × per-model price table) per org/workspace/feature, written synchronously with each LLM call.
 - Per-plan limits and cost alerts are first-class: a tenant exceeding budget degrades gracefully (block/notify) instead of surfacing on the monthly invoice.
 
 ## 9. Risks and tradeoffs (accepted)
 
-1. **Two services means webhook bursts share the `api` process with CRUD.** Mitigated by Apigee rate limiting; ingress gets extracted only if it becomes a real problem. Preferred over paying for six services from day one.
+1. **Two services means webhook bursts share the `api` process with CRUD.** Mitigated by Apigee rate limiting; ingress gets extracted only if it becomes a real problem.
 2. **RLS development friction** — accepted as insurance against the cross-tenant leak class.
-3. **In-house tracing is real engineering work** that Langfuse gave for free. Accepted for independence; scoped as its own design effort before the agent runtime is built.
+3. **In-house tracing is real engineering work** that Langfuse gave for free. Accepted for independence; scoped as its own design effort.
 
 ## 10. Deferred / open
 
-- ~~Auth & RBAC design~~ **Decided (2026-07-11), implemented in `backend/internal/auth`.** Server-side sessions (opaque 256-bit tokens, SHA-256 stored, HTTP-only cookie + Bearer) and org-level roles (owner/admin/member/viewer) with a workspace-membership check on every request. Identity is behind an `IdentityProvider` interface: a provider authenticates credentials and returns `{provider, subject, email, name}`; the platform resolves that against `auth_identities (provider, subject)` and provisions users on first sight. Today only the local email+password provider (argon2id) exists; Firebase/OAuth/OIDC/JumpCloud plug in later as new providers mapping external claims onto the same rows — no schema or contract change. `AUTH_MODE=disabled|required` covers the migration window while the frontend integrates.
-- In-house LLM tracing/audit system design (see §7).
-- Migration runner choice (goose vs golang-migrate) — `backend/migrations/README.md`.
-- ~~Knowledge-base vector store~~ **Decided (2026-07-10): `pgvector`** — replaces v1's self-hosted Vespa VM (one less moving part; RAG data lives next to tenant data under the same RLS). Index and storage strategy is **pending design** in a dedicated RAG doc: HNSW tuning (`m`, `ef_construction`, `ef_search`) vs IVFFlat, `halfvec` quantization for memory/cost, filtered-search behavior with per-workspace predicates, partitioning as volume grows, and per-KB embedding/chunking configuration (v1 lesson #7).
-- Agent runtime design (conversation loop, debounce, follow-ups) — will get its own doc; must inherit the idempotency and connection-discipline rules above.
+- **Auth & RBAC design.** Server-side sessions (opaque tokens, HTTP-only cookie + Bearer) and org-level roles (owner/admin/member/viewer) with workspace-membership checks. Identity behind an `IdentityProvider` interface: local email+password, Firebase/OAuth/OIDC plug in later as new providers.
+- **In-house LLM tracing/audit system design** (see §7).
+- **Knowledge-base vector store:** `pgvector` — halfvec + HNSW, hybrid FTS+semantic search. Full strategy in [rag-design.md](./rag-design.md).
+- **Agent runtime design** (conversation loop, debounce, follow-ups) — must inherit the idempotency and connection-discipline rules above.

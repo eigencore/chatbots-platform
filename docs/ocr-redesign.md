@@ -1,7 +1,7 @@
 # OCR Redesign: from code to configuration
 
 Status: **proposed** — 2026-07-10
-Companion doc: [architecture.md](./architecture.md). Existing v2 schema: `backend/migrations/000001_initial_domain.sql` (`ocr_extractors`, `ocr_extractor_versions`, `ocr_bindings`, `ocr_runs`).
+Companion doc: [architecture.md](./architecture.md). Schema shape: `ocr_extractors`, `ocr_extractor_versions`, `ocr_bindings`, `ocr_runs` tables.
 
 V1's OCR layer was acknowledged as a patch: poor usability, no scalability path. This doc records why it failed (with evidence from `../ai-platform`) and the v2 design that replaces it.
 

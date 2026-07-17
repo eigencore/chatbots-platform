@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# ⚠ PAUSED: task kind names below are from the deleted Go backend. Update
+# queue names to match the new backend's task kinds when it ships.
+#
 # 05 — Cloud Tasks queues: one queue per task kind so each workload gets its
 # own rate limit and concurrency cap. These caps ARE the backpressure v1
 # never had (architecture.md §5: Pub/Sub push with no concurrency limit

@@ -1,3 +1,5 @@
+> **⚠ PAUSED — 2026-07-17.** The Go backend has been removed and will be rebuilt from scratch. The deploy scripts under `deploy/gcp/` that build the backend image (`06-deploy.sh`, `Dockerfile.migrate`) and configure task queues (`05-queues.sh`, `lib.sh`) are broken until the new backend exists. The GCP infra scripts (`01`–`04`, `07`–`08`) and the topology below remain valid as a reference for the rebuild.
+
 # Deploying to GCP (Cloud Run + Cloud Tasks + Cloud SQL)
 
 Runbook for the production topology described in [architecture.md](./architecture.md) §3–§5:
@@ -65,7 +67,7 @@ Notes worth knowing before the first run:
 - **06** derives the worker URL deterministically (`https://chatbots-worker-<project-number>.<region>.run.app`) so the OIDC audience is known before the first deploy.
 - **06** owns *all* service configuration (env vars, secrets, scaling). CI only swaps images, so a config change is always an edit to `06-deploy.sh`, re-run — never a console tweak that CI later silently reverts.
 - The api runs with `APP_ENV=production` (session cookie gets `Secure`), `TRUST_PROXY_HEADERS=true` (Cloud Run's front end sets a legitimate `X-Forwarded-For`) and `CORS_ALLOWED_ORIGINS=https://app.<domain>` — `app.*` and `api.*` are same-site, so the `SameSite=Lax` cookie works without third-party-cookie tricks.
-- The prompt git mirror (`PROMPT_GIT_REPO_PATH`) lives on the Cloud Run instance filesystem, which is **ephemeral**. That is fine: Postgres is the source of truth for prompts; the mirror regenerates. See DECISIONS-PENDING.
+- The prompt git mirror (`PROMPT_GIT_REPO_PATH`) lives on the Cloud Run instance filesystem, which is **ephemeral**. That is fine: Postgres is the source of truth for prompts; the mirror regenerates.
 
 ## Continuous deploys (CI)
 
@@ -124,7 +126,7 @@ gcloud run services update-traffic chatbots-api \
 
 Same for `chatbots-worker`. Caveats:
 
-- **Migrations don't roll back automatically.** If the bad deploy included a migration, decide first: roll the code back only if the old code works against the new schema (our migrations are versioned SQL — check `backend/migrations/`); otherwise run the down migration deliberately (a one-off `migrate ... down 1` execution of the job image).
+- **Migrations don't roll back automatically.** If the bad deploy included a migration, decide first: roll the code back only if the old code works against the new schema; otherwise run the down migration deliberately.
 - After verifying, return traffic to `--to-latest` so future deploys serve immediately.
 
 ## Stuck queue playbook

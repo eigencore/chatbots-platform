@@ -1,3 +1,7 @@
+# ⚠ PAUSED: backend/migrations was removed. This image COPY will fail until
+# the new backend ships its own migrations. Update when the new backend's
+# migration approach is defined.
+#
 # Migration image for the Cloud Run Job: golang-migrate (same tool and image
 # family docker-compose uses) + the repo's versioned SQL migrations baked in.
 # Built by 06-deploy.sh from the repo root so backend/migrations is in

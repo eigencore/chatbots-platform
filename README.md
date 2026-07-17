@@ -1,78 +1,56 @@
 # Chatbots Platform
 
-Multi-tenant platform for building and operating conversational AI agents: agents with versioned prompts and capabilities, tools (declarative HTTP, JS expressions, native catalog, MCP), RAG knowledge bases on pgvector, OCR extraction pipelines, channels, contacts, a global audit feed, and email/password auth with org-level RBAC — all business-domain-agnostic (any industry, zero code steps per tenant).
+Multi-tenant platform for building and operating conversational AI agents. The platform connects to external services (BNPL, e-commerce, CRM, etc.) via AI agents that use tools to resolve customer issues.
+
+## Current state
+
+The Go backend has been removed and will be rebuilt from scratch. What exists today:
+
+- **`frontend/`** — React 19 + TanStack Router/Query + Tailwind CSS 4 (Bun). Full dashboard UI with auth bypass for dev.
+- **`mock-server/`** — Standalone BNPL mock server (Hono + Bun + Zod). 50 synthetic users with realistic data and 15 anomaly scenarios. Simulates an external system whose endpoints the AI agents will consume.
+- **`backend/`** — Empty. Will be rebuilt.
+- **`docs/`** — Design docs (architecture, RAG, tools, OCR, v1 lessons). Most are language-agnostic and remain valid blueprints for the rebuild.
+- **`deploy/gcp/`** — GCP provisioning scripts. Paused until the new backend exists.
 
 ## Repository layout
 
 ```
-backend/    Go 1.25 — two binaries from one module:
-            cmd/api    control plane + AI chat (SSE streaming)
-            cmd/worker queue consumer (OCR runs, KB ingestion, re-embeds)
-frontend/   React 19 + Vite + TanStack Router/Query + Tailwind 4 (bun)
-docs/       design docs + API contracts (index below)
+frontend/     React 19 + Vite + TanStack + Tailwind 4 (bun)
+mock-server/  BNPL mock server — Hono + Bun + Zod (port 3001)
+backend/      TBD — to be rebuilt
+docs/         design docs (architecture, RAG, tools, OCR, v1 lessons)
+deploy/gcp/   GCP infra scripts (paused)
 ```
 
-Postgres (with pgvector) is the **only** stateful piece: queue, RAG index, sessions, LLM traces, and audit all live there. No Redis, no message broker, no external vector DB, no third-party observability.
+## Quickstart (dev)
 
-## Quickstart
-
-Prerequisites: Docker, [bun](https://bun.sh). (Go only if you run the binaries outside compose.)
+Prerequisites: [bun](https://bun.sh), Docker (for Postgres).
 
 ```bash
-cp .env.example .env        # add the LLM provider keys you plan to use
-docker compose up -d        # postgres (pgvector) + migrations + api + worker
-cd frontend && bun install && bun run dev
+# 1. Start Postgres (pgvector)
+docker compose up -d postgres
+
+# 2. Start the mock server
+cd mock-server && bun install && bun run dev    # → http://localhost:3001
+
+# 3. Start the frontend
+cd frontend && bun install && bun run dev        # → http://localhost:5173
 ```
 
-- API: http://localhost:18080 (`GET /healthz`)
-- Frontend: http://localhost:5173
+**Auth bypass:** Set `VITE_AUTH_MODE=mock` in `frontend/.env` to skip the Go backend login. The frontend uses a fixed mock identity. Without this flag, the frontend will try to reach the (now-deleted) backend and fail.
 
-**Auth** is `AUTH_MODE=disabled` by default (header-based dev identity). To exercise the real login flow, set in `.env`:
-
-```
-AUTH_MODE=required
-CORS_ALLOWED_ORIGINS=http://localhost:5173
-```
-
-then restart the backend (`docker compose up -d backend`). While the `users` table is empty, the first register bootstraps the initial org owner (open signup stays closed afterwards unless `AUTH_ALLOW_OPEN_SIGNUP=true`).
-
-All backend configuration is documented in [`.env.example`](./.env.example); everything has a sane default in `docker-compose.yml` / `backend/internal/config`.
-
-## Testing
-
-```bash
-# Backend (repository tests need the compose Postgres running)
-TEST_DATABASE_URL="postgres://chatbots:chatbots@localhost:5432/chatbots_platform?sslmode=disable" \
-  go -C backend test ./...
-go -C backend vet ./...
-
-# Frontend
-cd frontend
-bun run typecheck && bun run lint && bun run test
-```
-
-## Deploying
-
-Production runs on GCP: Cloud Run (api + worker), Cloud Tasks (one queue per task kind), Cloud SQL (Postgres 17 + pgvector), Firebase Hosting (frontend). Provisioning is numbered bash scripts under [`deploy/gcp/`](./deploy/gcp/); continuous deploys go through [`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml) (Workload Identity Federation, no keys). The full runbook — script order, secret rotation, logs, rollback, stuck-queue playbook, costs — is [docs/deploy-gcp.md](./docs/deploy-gcp.md).
-
-Local development is unaffected: `QUEUE_DRIVER=postgres` stays the default and compose works as above.
+**Mock debug view:** Once both servers are running, navigate to `/dashboard/.../mock-debug` to browse all 50 synthetic BNPL users, their data, and scenario tags.
 
 ## Documentation index
 
 | Doc | What it covers |
 |---|---|
-| [docs/architecture.md](./docs/architecture.md) | v2 infrastructure design: two-service topology, multi-tenancy rules, async/backpressure, deployment posture |
-| [docs/api-contracts.md](./docs/api-contracts.md) | **The API reference.** Every HTTP endpoint (method, path, request/response shapes, status codes), conventions (headers, errors), and the chat SSE event contract. Kept in sync with the code — new endpoints land here in the same commit |
-| [docs/frontend-views.md](./docs/frontend-views.md) | Frontend route tree, every view's purpose and the endpoints it consumes, mock/pending status |
+| [docs/architecture.md](./docs/architecture.md) | v2 infrastructure design: service topology, multi-tenancy rules, async/backpressure, deployment posture |
+| [docs/frontend-views.md](./docs/frontend-views.md) | Frontend route tree and view descriptions |
 | [docs/rag-design.md](./docs/rag-design.md) | pgvector strategy: halfvec + HNSW, hybrid FTS+semantic search with RRF, quantization valve |
-| [docs/tools-redesign.md](./docs/tools-redesign.md) | The four tool types and the native-catalog sync rule ("code declares, the database reflects") |
-| [docs/ocr-redesign.md](./docs/ocr-redesign.md) | OCR as configuration: JSON-Schema extractors, taxonomy, worker execution, confidence gating |
+| [docs/tools-redesign.md](./docs/tools-redesign.md) | The four tool types and the native-catalog sync rule |
+| [docs/ocr-redesign.md](./docs/ocr-redesign.md) | OCR as configuration: JSON-Schema extractors, taxonomy, worker execution |
 | [docs/v1-lessons.md](./docs/v1-lessons.md) | Why v1 failed at config-in-code, and the four platform rules v2 follows |
-| [docs/DECISIONS-PENDING.md](./docs/DECISIONS-PENDING.md) | Decision log: reversible choices taken, open questions, and what is deliberately not built yet |
-| [frontend/INTEGRATION-BACKLOG.md](./frontend/INTEGRATION-BACKLOG.md) | Frontend↔backend integration status: what is wired, contract-blocked, or pending |
-
-## Current status (2026-07-11)
-
-Working end to end: agents CRUD + versioned prompts, tools (HTTP/expression/native/MCP) with audited executions, agent chat with SSE streaming + tool use + per-call cost tracing, RAG knowledge bases (async ingestion, hybrid search, agentic `kb.search`), OCR extractors run by the worker, auth/RBAC with orgs and invitations, global audit feed.
-
-Known gaps are tracked in [DECISIONS-PENDING](./docs/DECISIONS-PENDING.md) (secrets resolver, channel webhook ingestion, chat checkpointing) and [INTEGRATION-BACKLOG](./frontend/INTEGRATION-BACKLOG.md) (dashboard metrics still mocked, organization/workspace settings views not yet wired to the real endpoints, agent capabilities UI).
+| [docs/deploy-gcp.md](./docs/deploy-gcp.md) | GCP runbook (paused — pending backend rebuild) |
+| [mock-server/API.md](./mock-server/API.md) | BNPL mock server API reference — all endpoints, data models, scenarios |
+| [mock-server/README.md](./mock-server/README.md) | Mock server setup and scenario catalog |

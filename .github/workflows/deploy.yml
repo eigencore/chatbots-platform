@@ -1,23 +1,17 @@
-# Deploy to GCP on push to main. One workflow, two independent paths:
-#   backend/** → build image → migrate job → deploy api + worker
-#   frontend/** → build → Firebase Hosting
+# Deploy frontend to GCP Firebase Hosting on push to main.
 #
-# Auth is Workload Identity Federation — no service-account JSON keys
-# (the one thing v1's CI got right; see docs/v1-lessons.md). Configure these
-# repository VARIABLES (Settings → Secrets and variables → Actions →
-# Variables):
+# ⚠ Backend deploy is PAUSED — backend/ was removed and will be rebuilt.
+# The deploy-backend job below is disabled until the new backend ships.
+# Re-enable by removing the `false &&` guard on its `if` condition and
+# updating the build/deploy steps for the new backend.
+#
+# Auth is Workload Identity Federation — no service-account JSON keys.
+# Configure these repository VARIABLES:
 #   GCP_PROJECT_ID       e.g. my-project
 #   GCP_REGION           e.g. us-central1
 #   GCP_WIF_PROVIDER     projects/<num>/locations/global/workloadIdentityPools/<pool>/providers/<provider>
 #   GCP_DEPLOY_SA        deploy SA email the WIF provider is allowed to impersonate
 #   APP_DOMAIN           apex domain, e.g. example.com
-#
-# The deploy SA needs: run.admin, cloudsql.client, artifactregistry.writer,
-# iam.serviceAccountUser (on the runtime SAs), firebasehosting.admin.
-#
-# Service configuration (env vars, secrets, scaling) is owned by
-# deploy/gcp/06-deploy.sh; this workflow only moves images, so a config
-# drift never hides inside CI.
 
 name: deploy
 
@@ -53,7 +47,8 @@ jobs:
 
   deploy-backend:
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    # PAUSED: backend removed, will be rebuilt. Remove `false &&` to re-enable.
+    if: false && needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     env:
       REGION: ${{ vars.GCP_REGION }}

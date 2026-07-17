@@ -1,69 +1,71 @@
 # Frontend views
 
-Route tree, what each view does, and which backend endpoints it consumes. Companion to [api-contracts.md](./api-contracts.md) (the endpoint reference) and [../frontend/INTEGRATION-BACKLOG.md](../frontend/INTEGRATION-BACKLOG.md) (integration status). Updated 2026-07-11.
+Route tree, what each view does, and env configuration. Updated 2026-07-17.
+
+> **Note:** The Go backend has been removed. Endpoint mappings below describe the *intended* contract for the rebuild. During dev, set `VITE_AUTH_MODE=mock` to bypass auth entirely.
 
 ## Route tree
 
-Routes are code-based (TanStack Router, `frontend/src/app/router.tsx`); pages lazy-load from `src/app/lazy-pages`. The whole panel hangs off `/dashboard/$orgSlug/$workspaceSlug` — the slugs live only in the URL; API calls carry the workspace via the `X-Workspace-ID` header instead (set by `src/lib/api-client.ts`).
+Routes are code-based (TanStack Router, `frontend/src/app/router.tsx`); pages lazy-load from `src/app/lazy-pages`. The whole panel hangs off `/dashboard/$orgSlug/$workspaceSlug`.
 
 ```
 /                                    → redirect to the default org/workspace dashboard
-/login, /register                    → auth pages (session cookie cp_session)
+/login, /register                    → auth pages (bypassed when VITE_AUTH_MODE=mock)
 /dashboard/$orgSlug/$workspaceSlug   → AppShell layout
-    /                    dashboard        (metrics — still mocked)
+    /                    dashboard
     /agents              agents CRUD
     /prompts             prompts CRUD + versions + audit
     /tools               tools CRUD (http | expression | internal | mcp)
     /skills              skills CRUD
     /knowledge-bases     KBs + documents + hybrid search
-    /ocr                 OCR extractors/bindings/runs/taxonomy (read-only)
+    /ocr                 OCR extractors/bindings/runs/taxonomy
     /mcp-servers         MCP servers CRUD + test/discover
     /channels            channels CRUD
-    /ai-chat             conversations + SSE streaming chat
+    /ai-chat             conversations + streaming chat
     /contacts            contacts CRUD
-    /audit-logs          global audit feed with filters
-    /workspace-settings  workspace settings        (mocked)
-    /organization-settings org/members/invitations (mocked)
+    /audit-logs          global audit feed
+    /workspace-settings  workspace settings
+    /organization-settings org/members/invitations
+    /mock-debug          BNPL mock server data browser (dev only)
 ```
 
 ## Views → endpoints
 
-All endpoints below are under `/api/v1` (see api-contracts.md for shapes).
+The backend is being rebuilt. The table below documents the *intended* contract. During dev, most views have local mock data or are non-functional until the new backend ships.
 
-| View | Purpose | Endpoints consumed |
+| View | Purpose | Endpoint contract (for rebuild) |
 |---|---|---|
-| dashboard | Command-center metrics | **None — hardcoded metrics** (contract-blocked: no stats endpoints yet) |
+| dashboard | Command-center metrics | Stats endpoints (not yet designed) |
 | agents | CRUD of AI agents; provider/model pickers | `GET/POST /agents`, `GET/PATCH/DELETE /agents/{id}`, `GET /llm/providers` |
 | prompts | Prompt CRUD, version history, per-prompt audit | `GET/POST /prompts`, `PATCH/DELETE /prompts/{id}`, `GET /prompts/{id}/versions`, `GET /prompts/{id}/audit` |
 | tools | Tool CRUD with per-invocation-type forms | `GET/POST /tools`, `GET/PATCH/DELETE /tools/{id}` |
-| skills | Skill CRUD (catalog metadata; no runtime effect yet) | `GET/POST /skills`, `PATCH/DELETE /skills/{id}` |
-| knowledge-bases | KB CRUD, document upload with processing-state polling, hybrid/semantic/keyword search | `GET/POST /knowledge-bases`, `PATCH/DELETE /knowledge-bases/{id}`, `GET/POST /knowledge-bases/{id}/documents`, `DELETE .../documents/{docId}`, `POST /knowledge-bases/{id}/search` |
-| ocr | Read-only OCR operations view | `GET /ocr/extractors`, `GET /ocr/bindings`, `GET /ocr/runs`, `GET /ocr/taxonomy-classes` |
+| skills | Skill CRUD | `GET/POST /skills`, `PATCH/DELETE /skills/{id}` |
+| knowledge-bases | KB CRUD, document upload, hybrid/semantic/keyword search | `GET/POST /knowledge-bases`, `PATCH/DELETE /knowledge-bases/{id}`, `GET/POST /knowledge-bases/{id}/documents`, `POST /knowledge-bases/{id}/search` |
+| ocr | OCR operations view | `GET /ocr/extractors`, `GET /ocr/bindings`, `GET /ocr/runs`, `GET /ocr/taxonomy-classes` |
 | mcp-servers | MCP server CRUD, connectivity test, tool discovery | `GET/POST /mcp-servers`, `PATCH/DELETE /mcp-servers/{id}`, `POST .../test`, `POST .../discover` |
-| channels | Channel CRUD (webhook ingestion not implemented backend-side) | `GET/POST /channels`, `PATCH/DELETE /channels/{id}` |
-| ai-chat | Conversation list/create/rename/archive/delete; streaming turns with tool-use/result blocks, abort, usage | `GET/POST /conversations`, `PATCH/DELETE /conversations/{id}`, `GET /conversations/{id}/messages`, `POST /conversations/{id}/messages` (SSE via fetch/ReadableStream) |
+| channels | Channel CRUD | `GET/POST /channels`, `PATCH/DELETE /channels/{id}` |
+| ai-chat | Conversation list/create/rename/archive/delete; streaming turns with tool-use | `GET/POST /conversations`, `PATCH/DELETE /conversations/{id}`, `GET /conversations/{id}/messages`, `POST /conversations/{id}/messages` (SSE) |
 | contacts | Contact CRUD with consent mapping | `GET/POST /contacts`, `PATCH/DELETE /contacts/{id}` |
-| audit-logs | Global audit feed | `GET /audit-events?resource_type&action&limit` |
-| auth (login/register) | Session login, bootstrap register, account menu | `GET /auth/me`, `POST /auth/login`, `POST /auth/register`, `POST /auth/logout` |
-| workspace-settings | Workspace settings | **Mock in-memory** (`workspace-settings.api.ts`) — no workspace PATCH endpoint exists yet |
-| organization-settings | Org profile, members/roles, invitations, secrets | **Mock in-memory** (`organization-settings.api.ts`) — members/invitations endpoints exist and are documented; wiring is pending. Secrets have no backend (secrets resolver pending) |
+| audit-logs | Global audit feed | `GET /audit-events` |
+| auth (login/register) | Session login, bootstrap register | `GET /auth/me`, `POST /auth/login`, `POST /auth/register`, `POST /auth/logout` |
+| workspace-settings | Workspace settings | `PATCH /workspaces/{id}` |
+| organization-settings | Org profile, members/roles, invitations, secrets | `GET /organizations/{orgId}/members`, invitations, secrets |
+| **mock-debug** | **Dev-only browser for the BNPL mock server data** — users, orders, payments, shipments, scenario tags | **Calls mock server directly** (`http://localhost:3001/api/v1/*`) — no platform backend involved |
 
-## Mocked / pending
+## Mock debug view
 
-- **dashboard** — static numbers; blocked on stats endpoints (not documented/built).
-- **organization-settings** — fully mocked despite real, documented endpoints for members (`GET /organizations/{orgId}/members`, `PATCH/DELETE .../members/{userId}`) and invitations (`GET/POST .../invitations`, `POST /auth/invitations/accept`). The secrets tab has no backend at all.
-- **workspace-settings** — fully mocked; only `POST /organizations/{orgId}/workspaces` (create) exists.
-- **agent capabilities UI** — endpoints exist (`GET/PUT /agents/{id}/versions/{version}/capabilities`); editor UI pending (see INTEGRATION-BACKLOG).
+The `mock-debug` route is a temporary development tool. It calls the [BNPL mock server](../mock-server/API.md) directly (not the platform backend) to browse the 50 synthetic users, their orders/payments/shipments, and the anomaly scenario tags assigned to each. This view will be removed once the AI agent tools are built and tested.
 
 ## Dev commands & env
 
 Scripts (`frontend/package.json`, run with `bun run <script>`): `dev`, `build`, `preview`, `typecheck` (tsc -b), `lint` (oxlint), `test` / `test:watch` (vitest).
 
-Env vars read by `src/lib/api-client.ts` (all have working local defaults; no `.env` needed for local dev):
+Env vars (in `frontend/.env`):
 
 | Var | Default | Used for |
 |---|---|---|
-| `VITE_API_BASE_URL` | `http://localhost:18080` | API base |
-| `VITE_ORG_SLUG` | `eigencore` | default route org |
-| `VITE_WORKSPACE_ID` / `VITE_WORKSPACE_SLUG` | `default` | workspace fallback when unauthenticated |
-| `VITE_ACTOR_ID` / `VITE_ACTOR_EMAIL` | `local-dev` / `local-dev@chatbots-platform.local` | `X-Actor-*` headers while `AUTH_MODE=disabled` |
+| `VITE_AUTH_MODE` | _(unset = real auth)_ | Set to `mock` to bypass auth with a fixed dev identity — no backend needed |
+| `VITE_API_BASE_URL` | `http://localhost:18080` | Platform API base (when backend exists) |
+| `VITE_MOCK_SERVER_URL` | `http://localhost:3001` | BNPL mock server base (used by mock-debug view) |
+| `VITE_ORG_SLUG` | `eigencore` | Default route org slug |
+| `VITE_WORKSPACE_SLUG` | `default` | Default route workspace slug |

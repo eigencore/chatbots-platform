@@ -1,7 +1,7 @@
 # Tools Redesign: declarative first, code last
 
 Status: **proposed** — 2026-07-10
-Companion docs: [architecture.md](./architecture.md), [ocr-redesign.md](./ocr-redesign.md). Existing v2 schema: `backend/migrations/000001_initial_domain.sql` (`tools`, `tool_versions`, `tool_bindings`).
+Companion docs: [architecture.md](./architecture.md), [ocr-redesign.md](./ocr-redesign.md). Schema shape: `tools`, `tool_versions`, `tool_bindings` tables.
 
 V1's tools suffer the same disease as its OCR layer: every tool is a hardcoded Python class inside the agent service (`../ai-platform/backend/cheo/agent/tools/implementations/`), coupled to a single client's APIs (e.g. `validate_payment_from_image_tool.py` calls Cashea's payments API directly). Adding or changing a tool requires engineering work and a redeploy. This doc defines the v2 model.
 
@@ -69,5 +69,5 @@ Full custom code tools (TS with I/O) are the top of the effort/risk curve: sandb
 
 1. **`tool_runs` audit table** (missing from the current schema): every execution persists scrubbed args, result, latency, cost attribution, and the calling agent/conversation — same `Definition → Version → Binding → Run` pattern as the rest of the platform. Feeds the usage ledger ([architecture.md §8](./architecture.md)).
 2. **Secrets**: referenced as `{{secrets.NAME}}`, resolved at execution time, scrubbed from logs, never listable from tool config.
-3. **Git mirror**: tool definitions (config + expressions) are versioned through the existing prompt git-mirror mechanism (`backend/internal/prompts/git.go`, generalized), giving diffs and an audit trail per edit.
+3. **Git mirror**: tool definitions (config + expressions) are versioned through a git-mirror mechanism (as prompts are), giving diffs and an audit trail per edit.
 4. **Per-tenant quotas**: executions/min and budget caps enforced at the binding level.

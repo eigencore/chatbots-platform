@@ -1,6 +1,6 @@
 # RAG & Vector Search Design (pgvector)
 
-Status: **adopted** — 2026-07-11. Closes the "pgvector index strategy" open decision in [DECISIONS-PENDING.md](./DECISIONS-PENDING.md).
+Status: **adopted** — 2026-07-11.
 Companion docs: [architecture.md](./architecture.md) §10, [v1-lessons.md](./v1-lessons.md) (lesson #7: RAG settings must be per-KB configuration).
 
 ---
@@ -76,7 +76,7 @@ CREATE INDEX kb_chunks_kb ON kb_chunks (kb_id, workspace_id);
 ```
 
 Notes:
-- Column dims are fixed per table; since dims vary per KB config, the pragmatic v0 is one platform-wide dims value (3072) with lower-dim models zero-padded — **no**: instead, constrain v0 to models with dims ≤ 3072 and store at the model's native dims using `halfvec(3072)` only if all KBs share it. If mixed dims become real, split by dims-family tables. Log the choice taken in DECISIONS-PENDING.
+- Column dims are fixed per table; since dims vary per KB config, the pragmatic v0 is one platform-wide dims value (3072) with lower-dim models zero-padded — **no**: instead, constrain v0 to models with dims ≤ 3072 and store at the model's native dims using `halfvec(3072)` only if all KBs share it. If mixed dims become real, split by dims-family tables.
 - FTS language: v0 uses `'simple'` (language-neutral, exact-token). Per-KB `regconfig` (spanish/english) is a column on `knowledge_bases` applied at query time (`to_tsquery(kb.fts_language, ...)`) — the generated column stays `simple` to remain language-agnostic; language-specific stemming applies on the query side or via a second computed column if quality demands it.
 
 `knowledge_bases` gains config columns: `embedding_provider`, `embedding_model`, `embedding_dims`, `chunk_size` (default 500 tokens), `chunk_overlap` (default 50), `fts_language` (default `simple`).

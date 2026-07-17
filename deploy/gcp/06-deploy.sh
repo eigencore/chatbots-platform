@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# ⚠ PAUSED: backend/ was removed and will be rebuilt. This script builds
+# from ./backend and deploys Go binaries — it will fail until the new
+# backend ships. Update when the new backend's build/deploy is defined.
+#
 # 06 — Build the backend image, run migrations, and deploy the two Cloud Run
 # services (one image, two entrypoints — architecture.md §3):
 #
