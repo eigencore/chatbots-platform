@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatMessage } from './ai-chat.schema'
-import { collectToolActivity, groupChatTurns } from './ai-chat-view'
+import { collectToolActivity, formatTurnDuration, groupChatTurns } from './ai-chat-view'
 
 describe('AI chat message presentation', () => {
   it('groups assistant and tool messages into one turn', () => {
@@ -31,6 +31,16 @@ describe('AI chat message presentation', () => {
       name: 'payment_status',
       result: { status: 'failed' },
     }])
+  })
+
+  it('formats elapsed assistant turn time for thought disclosure', () => {
+    const messages = [
+      { ...message('assistant-1', 'assistant', []), createdAt: '2026-07-17T12:00:00.000Z' },
+      { ...message('assistant-2', 'assistant', []), createdAt: '2026-07-17T12:00:02.200Z' },
+    ]
+
+    expect(formatTurnDuration(messages)).toBe('2s')
+    expect(formatTurnDuration([messages[0]!])).toBe('<1s')
   })
 })
 

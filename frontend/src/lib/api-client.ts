@@ -62,6 +62,11 @@ export function isDatabaseUnavailableError(error: unknown): boolean {
   return error instanceof ApiError && error.kind === 'database-unavailable'
 }
 
+/** When auth mode is mock, never redirect to login on 401s. */
+function isAuthBypassed(): boolean {
+  return import.meta.env.VITE_AUTH_MODE === 'mock'
+}
+
 export async function apiRequest<TSchema extends z.ZodType>(
   path: string,
   options: ApiRequestOptions<TSchema>,
@@ -92,7 +97,7 @@ export async function apiRequest<TSchema extends z.ZodType>(
   const payload = await parseJson(response)
 
   if (!response.ok) {
-    if (response.status === 401 && !options.suppressUnauthorizedRedirect) {
+    if (response.status === 401 && !options.suppressUnauthorizedRedirect && !isAuthBypassed()) {
       redirectToLogin()
     }
     throw buildApiError(response.status, payload)

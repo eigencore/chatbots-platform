@@ -24,6 +24,9 @@ const ToolsPage = lazy(() => import('../features/tools/tools-page').then((module
 const WorkspaceSettingsPage = lazy(() =>
   import('../features/workspace-settings/workspace-settings-page').then((module) => ({ default: module.WorkspaceSettingsPage })),
 )
+const MockDebugPage = lazy(() =>
+  import('../features/mock-debug/mock-debug-page').then((module) => ({ default: module.MockDebugPage })),
+)
 
 export function AgentsRoutePage() {
   return <LazyRoute component={AgentsPage} />
@@ -87,6 +90,10 @@ export function ToolsRoutePage() {
 
 export function WorkspaceSettingsRoutePage() {
   return <LazyRoute component={WorkspaceSettingsPage} />
+}
+
+export function MockDebugRoutePage() {
+  return <LazyRoute component={MockDebugPage} />
 }
 
 function LazyRoute({ component: Component }: { component: ComponentType }) {

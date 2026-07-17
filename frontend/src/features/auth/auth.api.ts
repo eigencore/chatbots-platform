@@ -11,6 +11,7 @@ import {
   type RegisterFormValues,
   type User,
 } from './auth.schema'
+import { MOCK_ME, isAuthMockMode } from './mock-me'
 
 async function fetchMe(): Promise<Me> {
   return apiRequest('/api/v1/auth/me', { responseSchema: MeSchema, suppressUnauthorizedRedirect: true })
@@ -43,23 +44,36 @@ async function logout(): Promise<void> {
 }
 
 export function useMe() {
-  return useQuery({ queryFn: fetchMe, queryKey: ['auth', 'me'], retry: false, staleTime: 1000 * 60 })
+  return useQuery({
+    queryFn: isAuthMockMode() ? async () => MOCK_ME : fetchMe,
+    queryKey: ['auth', 'me'],
+    retry: false,
+    staleTime: 1000 * 60,
+    enabled: !isAuthMockMode(),
+    initialData: isAuthMockMode() ? MOCK_ME : undefined,
+  })
 }
 
 export function useLogin() {
   const queryClient = useQueryClient()
-  return useMutation({ mutationFn: login, onSuccess: async () => queryClient.invalidateQueries({ queryKey: ['auth', 'me'] }) })
+  return useMutation({
+    mutationFn: isAuthMockMode() ? async () => MOCK_ME.user : login,
+    onSuccess: async () => queryClient.invalidateQueries({ queryKey: ['auth', 'me'] }),
+  })
 }
 
 export function useRegister() {
   const queryClient = useQueryClient()
-  return useMutation({ mutationFn: register, onSuccess: async () => queryClient.invalidateQueries({ queryKey: ['auth', 'me'] }) })
+  return useMutation({
+    mutationFn: isAuthMockMode() ? async () => MOCK_ME.user : register,
+    onSuccess: async () => queryClient.invalidateQueries({ queryKey: ['auth', 'me'] }),
+  })
 }
 
 export function useLogout() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: logout,
+    mutationFn: isAuthMockMode() ? async () => undefined : logout,
     onSuccess: async () => {
       await queryClient.clear()
     },

@@ -16,7 +16,7 @@ import { getWorkspaceId } from '../../lib/api-client'
 import { useAgents } from '../agents/agents.api'
 import type { Agent } from '../agents/agent.schema'
 import type { ChatMessage, Conversation, ConversationStatus } from './ai-chat.schema'
-import { collectToolActivity, groupChatTurns, type ChatTurn, type ToolActivity } from './ai-chat-view'
+import { collectToolActivity, formatTurnDuration, groupChatTurns, type ChatTurn, type ToolActivity } from './ai-chat-view'
 import {
   sendChatMessageStream,
   useChatConversations,
@@ -272,7 +272,7 @@ function AssistantTurn({ messages }: { messages: ChatMessage[] }) {
 
   return (
     <article className="mx-auto w-full max-w-5xl py-1">
-      {activity.length > 0 ? <ToolActivitySummary activity={activity} /> : null}
+      {activity.length > 0 ? <ToolActivitySummary activity={activity} duration={formatTurnDuration(messages)} /> : null}
       <div className="space-y-3 text-[var(--foreground)]">
         {textParts.map((part, index) => <MarkdownContent className="chat-copy" key={`${messages[0]?.id ?? 'assistant'}-${index}`} value={part.text} />)}
       </div>
@@ -319,17 +319,23 @@ function LiveActivity({ state }: { state: StreamingChatState }) {
   )
 }
 
-function ToolActivitySummary({ activity }: { activity: ToolActivity[] }) {
+function ToolActivitySummary({ activity, duration }: { activity: ToolActivity[]; duration: string }) {
   const hasErrors = activity.some((item) => item.isError)
   return (
-    <details className="group mb-2 w-fit max-w-full">
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-full border border-[var(--accent)]/20 bg-[var(--primary-soft)] px-2.5 py-1 text-[11px] text-[var(--accent)] hover:border-[var(--accent)]/35 hover:bg-[var(--primary-active)] hover:text-[var(--deep)] [&::-webkit-details-marker]:hidden">
-        <Wrench className="h-3 w-3" />
-        <span>{hasErrors ? 'Tool activity includes errors' : `Used ${activity.length} ${activity.length === 1 ? 'tool' : 'tools'}`}</span>
+    <details className="group mb-3 max-w-2xl">
+      <summary className="flex w-fit cursor-pointer list-none items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:text-[var(--deep)] [&::-webkit-details-marker]:hidden">
+        <span>Thought for {duration}</span>
         <ChevronRight className="h-3 w-3 transition-transform group-open:rotate-90" />
       </summary>
-      <div className="ml-2 mt-1.5 space-y-1 border-l border-[var(--border)] pl-3">
+      <div className="relative ml-1 mt-2 space-y-0 pl-6">
+        <div aria-hidden="true" className="absolute bottom-3 left-[9px] top-3 w-px bg-[var(--border)]" />
         {activity.map((item) => <ToolActivityRow item={item} key={item.id} />)}
+        <div className="relative flex min-h-7 items-center text-[11px] text-[var(--muted)]">
+          <span className={`absolute -left-[22px] z-10 flex h-3.5 w-3.5 items-center justify-center rounded-full border bg-[var(--background)] ${hasErrors ? 'border-[var(--danger)] text-[var(--danger)]' : 'border-[var(--success)] text-[var(--success)]'}`}>
+            {hasErrors ? <X className="h-2.5 w-2.5" /> : <Check className="h-2.5 w-2.5" />}
+          </span>
+          {hasErrors ? 'Done with errors' : 'Done'}
+        </div>
       </div>
     </details>
   )
@@ -337,14 +343,16 @@ function ToolActivitySummary({ activity }: { activity: ToolActivity[] }) {
 
 function ToolActivityRow({ item }: { item: ToolActivity }) {
   return (
-    <details className="group/tool max-w-2xl">
-      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-[var(--radius)] px-2 py-1.5 text-[11px] text-[var(--muted)] hover:bg-[var(--subtle)] [&::-webkit-details-marker]:hidden">
-        {item.isError ? <X className="h-3 w-3 text-[var(--danger)]" /> : <Check className="h-3 w-3 text-[var(--success)]" />}
+    <details className="group/tool relative max-w-2xl pb-1">
+      <summary className="flex min-h-7 cursor-pointer list-none items-center gap-1.5 text-[11px] text-[var(--muted)] hover:text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
+        <span className={`absolute -left-[22px] z-10 flex h-3.5 w-3.5 items-center justify-center rounded-full border bg-[var(--background)] ${item.isError ? 'border-[var(--danger)] text-[var(--danger)]' : 'border-[var(--border-strong)] text-[var(--muted)]'}`}>
+          {item.isError ? <X className="h-2.5 w-2.5" /> : <Wrench className="h-2.5 w-2.5" />}
+        </span>
+        <span>{item.isError ? 'Failed' : 'Used'}</span>
         <span className="font-medium text-[var(--foreground)]">{item.name}</span>
-        <span>{item.isError ? 'failed' : 'completed'}</span>
         <ChevronRight className="ml-auto h-3 w-3 transition-transform group-open/tool:rotate-90" />
       </summary>
-      <div className="grid gap-2 px-2 pb-2 pt-1 sm:grid-cols-2">
+      <div className="grid gap-3 pb-3 pt-1 sm:grid-cols-2 sm:gap-6">
         <ToolPayload label="Input" value={item.input} />
         <ToolPayload label={item.isError ? 'Error' : 'Result'} value={item.result} />
       </div>
@@ -354,9 +362,9 @@ function ToolActivityRow({ item }: { item: ToolActivity }) {
 
 function ToolPayload({ label, value }: { label: string; value: unknown }) {
   return (
-    <div className="min-w-0 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--subtle)] p-2">
+    <div className="min-w-0">
       <div className="mb-1 text-[9px] font-medium uppercase tracking-[0.08em] text-[var(--muted-foreground)]">{label}</div>
-      <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] leading-4 text-[var(--foreground)]">{formatToolValue(value)}</pre>
+      <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] leading-4 text-[var(--muted)]">{formatToolValue(value)}</pre>
     </div>
   )
 }

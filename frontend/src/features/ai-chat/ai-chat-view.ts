@@ -64,3 +64,16 @@ export function collectToolActivity(messages: ChatMessage[]): ToolActivity[] {
 
   return [...activity.values()]
 }
+
+export function formatTurnDuration(messages: ChatMessage[]): string {
+  const timestamps = messages.map((message) => Date.parse(message.createdAt)).filter(Number.isFinite)
+  if (timestamps.length < 2) return '<1s'
+
+  const elapsedSeconds = Math.max(0, Math.round((Math.max(...timestamps) - Math.min(...timestamps)) / 1000))
+  if (elapsedSeconds < 1) return '<1s'
+  if (elapsedSeconds < 60) return `${elapsedSeconds}s`
+
+  const minutes = Math.floor(elapsedSeconds / 60)
+  const seconds = elapsedSeconds % 60
+  return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`
+}

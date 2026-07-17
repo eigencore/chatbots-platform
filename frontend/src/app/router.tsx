@@ -18,6 +18,7 @@ import {
   SkillsRoutePage,
   ToolsRoutePage,
   WorkspaceSettingsRoutePage,
+  MockDebugRoutePage,
 } from './lazy-pages'
 
 const rootRoute = createRootRoute({
@@ -126,6 +127,12 @@ const organizationSettingsRoute = createRoute({
   component: OrganizationSettingsRoutePage,
 })
 
+const mockDebugRoute = createRoute({
+  getParentRoute: () => dashboardRoute,
+  path: '/mock-debug',
+  component: MockDebugRoutePage,
+})
+
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
@@ -153,6 +160,7 @@ const routeTree = rootRoute.addChildren([
     auditLogsRoute,
     workspaceSettingsRoute,
     organizationSettingsRoute,
+    mockDebugRoute,
   ]),
 ])
 

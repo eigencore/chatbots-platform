@@ -5,6 +5,7 @@ import {
   Cable,
   Database,
   FileText,
+  FlaskConical,
   MessageSquareText,
   ScanText,
   ShieldCheck,
@@ -29,6 +30,7 @@ export type NavItem = {
     | '/dashboard/$orgSlug/$workspaceSlug/ai-chat'
     | '/dashboard/$orgSlug/$workspaceSlug/contacts'
     | '/dashboard/$orgSlug/$workspaceSlug/audit-logs'
+    | '/dashboard/$orgSlug/$workspaceSlug/mock-debug'
 }
 
 export type NavGroup = {
@@ -66,6 +68,7 @@ export const navGroups: NavGroup[] = [
     label: 'Operate',
     items: [
       { icon: ShieldCheck, label: 'Audit Logs', path: 'audit-logs', to: '/dashboard/$orgSlug/$workspaceSlug/audit-logs' },
+      { icon: FlaskConical, label: 'Mock Debug', path: 'mock-debug', to: '/dashboard/$orgSlug/$workspaceSlug/mock-debug' },
     ],
   },
 ]
