@@ -1,0 +1,105 @@
+"""FastAPI application entrypoint for the agent service.
+
+Two deliberate structural choices:
+
+- **Application factory (`create_app`).** Building the app inside a function lets
+  tests construct a fresh, isolated instance (and override dependencies) without
+  import-time side effects leaking between tests.
+- **Lifespan context manager.** The modern replacement for the deprecated
+  ``@app.on_event("startup"/"shutdown")`` hooks — one place for process-level
+  setup and teardown, with a clean ``yield`` boundary.
+
+Nothing here calls the LLM or the DB: this module wires the process. Business
+routers are mounted as they land.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import structlog
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from agent import SERVICE_NAME, __version__
+from agent.api.health import router as health_router
+from agent.core.config import Settings, get_settings
+
+
+def _configure_logging(settings: Settings) -> None:
+    """Configure structlog once, driven by config.
+
+    JSON output outside local dev (machine-parseable for Cloud Logging), and a
+    human-readable console renderer in dev. Kept idempotent-friendly:
+    ``cache_logger_on_first_use`` avoids reconfiguring loggers per request.
+    """
+    level = getattr(logging, settings.log_level.upper(), logging.INFO)
+    logging.basicConfig(format="%(message)s", level=level)
+
+    shared_processors: list[structlog.types.Processor] = [
+        structlog.contextvars.merge_contextvars,
+        structlog.processors.add_log_level,
+        structlog.processors.TimeStamper(fmt="iso"),
+    ]
+    renderer: structlog.types.Processor = (
+        structlog.dev.ConsoleRenderer()
+        if settings.is_development
+        else structlog.processors.JSONRenderer()
+    )
+    structlog.configure(
+        processors=[*shared_processors, renderer],
+        wrapper_class=structlog.make_filtering_bound_logger(level),
+        cache_logger_on_first_use=True,
+    )
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Process startup/shutdown. Validating config here means a misconfigured
+    service fails fast at boot instead of serving a false 'healthy'."""
+    settings = get_settings()
+    _configure_logging(settings)
+    log = structlog.get_logger()
+    log.info(
+        "service.start",
+        service=SERVICE_NAME,
+        version=__version__,
+        environment=settings.environment,
+    )
+    yield
+    log.info("service.stop", service=SERVICE_NAME)
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+
+    app = FastAPI(
+        title=settings.api_title,
+        version=__version__,
+        lifespan=lifespan,
+        # Interactive docs only in dev — smaller attack/info-disclosure surface
+        # in deployed environments. Flip per-env if a staging playground is wanted.
+        docs_url="/docs" if settings.is_development else None,
+        redoc_url=None,
+        openapi_url="/openapi.json" if settings.is_development else None,
+    )
+
+    # The browser widget calls this API cross-origin. Origins are an explicit
+    # allowlist from config — never "*", which combined with credentials would
+    # defeat the same-origin protection entirely.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.allowed_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    app.include_router(health_router)
+
+    return app
+
+
+app = create_app()
