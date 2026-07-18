@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Annotated
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+# Service root (agent-service/), regardless of the CWD you launch from. This
+# microservice owns its own .env locally; in deployed environments the values
+# come from the service config / Secret Manager and this file is simply absent
+# (real env vars take precedence over the .env file in pydantic-settings).
+_service_root = Path(__file__).resolve().parents[3]
+_env_file = _service_root / ".env"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=_env_file,
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # --- App ---
+    environment: str = Field(default="dev", alias="ENVIRONMENT")
+    debug: bool = Field(default=False, alias="DEBUG")
+    log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+
+    api_title: str = "Agent Service API"
+    api_version: str = "0.1.0"
+
+    # --- CORS (widget in Webflow calls cross-origin) ---
+    allowed_origins: Annotated[list[str], NoDecode] = Field(
+        default=["http://localhost:5173", "http://localhost:3000"],
+        alias="ALLOWED_ORIGINS",
+    )
+
+    # --- Anthropic ---
+    anthropic_api_key: str = Field(alias="ANTHROPIC_API_KEY")
+
+    anthropic_chat_model: str = Field(
+        default="claude-sonnet-5",
+        alias="ANTHROPIC_CHAT_MODEL",
+    )
+
+    anthropic_fast_model: str = Field(
+        default="claude-haiku-4-5",
+        alias="ANTHROPIC_FAST_MODEL",
+    )
+
+    anthropic_chat_fallback_model: str = Field(
+        default="claude-sonnet-4-6",
+        alias="ANTHROPIC_CHAT_FALLBACK_MODEL",
+    )
+
+    @field_validator("allowed_origins", mode="before")
+    @classmethod
+    def split_origins(cls, v: str | list[str]) -> list[str]:
+        if isinstance(v, str):
+            return [origin.strip() for origin in v.split(",") if origin.strip()]
+        return v
+
+    @property
+    def is_development(self) -> bool:
+        return self.environment == "dev"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+def clear_settings_cache() -> None:
+    """Clear cached settings (useful in tests)."""
+    get_settings.cache_clear()
