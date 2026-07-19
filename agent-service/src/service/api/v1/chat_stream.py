@@ -82,6 +82,6 @@ async def chat_stream(
                 kind, payload = item
                 yield _sse(kind, payload)
         finally:
-            await task  # ensure the loop task is awaited/cleaned up
+            await asyncio.gather(task)  # ensure the loop task is awaited/cleaned up
 
     return StreamingResponse(events(), media_type="text/event-stream")
