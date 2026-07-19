@@ -21,11 +21,9 @@ Two forces shape this decision:
    That design mis-routed requests, lost cross-turn context, and was hard to evaluate. It also
    pushed business judgments into the LLM ("is this payment valid?"), which is neither testable
    nor auditable. See `../../../docs/v1-lessons.md`.
-2. **Agent frameworks are a liability at our scale.** The Go side of the platform already
-   evaluated orchestration frameworks and rejected them in favor of an owned loop
-   (`../../../docs/DECISIONS-PENDING.md`, "No orchestration framework"). The loop we need —
-   steps, tools, streaming, retries, budgets — is a few hundred lines we can fully control,
-   test, and delete.
+2. **Agent frameworks are a liability at our scale.** The loop we need — steps, tools, streaming,
+   retries, budgets — is a few hundred lines we can fully control, test, and delete. A heavy
+   orchestration framework buys hidden control flow and version churn we don't want.
 
 The governing principle is **`Agent = Model + Harness`**: the model reasons, the harness
 guarantees. We want guarantees (schema validation, permissions, budgets, tracing) in
@@ -63,6 +61,9 @@ Concretely:
 - Cost-controlled by construction (budgets) and cheaper via prompt caching (stable-first order).
 - No framework lock-in or version churn; the loop is ours to change and delete.
 - Avoids the v1 mis-routing and context-loss failure modes.
+- **Stateless by construction:** the loop holds no cross-request state, so it fits serverless
+  (Cloud Run) directly. Tenancy is out of scope here — the platform is single-tenant first
+  (see `CLAUDE.md` §9).
 
 **Negative / costs**
 - We own and maintain the loop, retries, compaction, and permission matrix ourselves.
@@ -75,8 +76,7 @@ Concretely:
 - **Rigid classifier → isolated sub-agents (v1 shape).** Rejected: mis-routing, lost context,
   untestable business judgments. This is the failure we are explicitly designing away from.
 - **Heavy agent framework (LangGraph / CrewAI / etc.).** Rejected: version churn, hidden control
-  flow, and weight far exceeding a ~200-line loop we can own and test. Consistent with the
-  platform's Go-side decision.
+  flow, and weight far exceeding a ~200-line loop we can own and test.
 - **Let the LLM make the business decision directly.** Rejected: not testable, not auditable,
   not safe for money-moving actions.
 
@@ -90,6 +90,4 @@ runtime around them.
 ## References
 
 - `CLAUDE.md` (this service) — principles §2, layout §4, testing §8, anti-patterns §10.
-- `../../../docs/v1-lessons.md` — what v1 taught us.
-- `../../../docs/architecture.md` — platform topology and rules.
-- `../../../docs/DECISIONS-PENDING.md` — "No orchestration framework" (Go side).
+- `../../../docs/*` — parent-monorepo docs from the retired Go platform; historical, being realigned.

@@ -20,7 +20,7 @@ import pytest
 os.environ.setdefault("ANTHROPIC_API_KEY", "test-key-not-used")
 os.environ.setdefault("ENVIRONMENT", "dev")
 
-from agent.main import create_app  # noqa: E402  (must follow env injection above)
+from service.main import create_app  # noqa: E402  (must follow env injection above)
 
 
 @pytest.fixture

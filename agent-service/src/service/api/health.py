@@ -26,7 +26,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Response
 from pydantic import BaseModel
 
-from agent import SERVICE_NAME, __version__
+from service import SERVICE_NAME, __version__
 
 router = APIRouter(tags=["system"])
 

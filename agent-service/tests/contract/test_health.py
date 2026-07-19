@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import httpx
 
-from agent import SERVICE_NAME, __version__
+from service import SERVICE_NAME, __version__
 
 
 async def test_healthz_returns_ok_contract(client: httpx.AsyncClient) -> None:
