@@ -17,11 +17,13 @@ End-loop guardials (the orange box's exit conditions):
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, cast
 
 import anthropic
+from anthropic import APIError
 from anthropic.types import (
     Message,
     MessageParam,
@@ -90,8 +92,12 @@ async def run_loop(
                     async for delta in s.text_stream:
                         notify("text", {"delta": delta})
                     response = await s.get_final_message()
-            except Exception:
-                response = None  # any stream hiccup -> fall back to one call
+            except (APIError, ConnectionError) as exc:
+                # Surface the hiccup so tracing/ops see it, then fall back to a
+                # single call. Auth/rate-limit/validation errors propagate: a
+                # retry with the same request would just fail the same way.
+                notify("stream_error", {"error": str(exc)})
+                response = None
         if response is None:
             response = await client.messages.create(
                 model=model,
@@ -127,10 +133,14 @@ async def run_loop(
             )
             return result
 
-        # ---- act: execute each requested tool; observe: feed results back
+        # ---- act: execute requested tools concurrently; observe: feed back.
+        # Tools are independent (no shared mutable state in the registry), so a
+        # batch of N calls takes one round-trip instead of N sequential ones.
+        outputs = await asyncio.gather(
+            *(tools.execute(call.name, call.input) for call in tool_uses)
+        )
         tool_results: list[ToolResultBlockParam] = []
-        for call in tool_uses:
-            output = await tools.execute(call.name, call.input)
+        for call, output in zip(tool_uses, outputs, strict=True):
             event = {"tool": call.name, "args": call.input, "output": output}
             result.tool_calls.append(event)
             notify("tool", event)
@@ -139,6 +149,7 @@ async def run_loop(
             )
         messages.append({"role": "user", "content": tool_results})
 
+    notify("limit_reached", {"max_iterations": max_iterations})
     result.reply = (
         "(I hit my iteration limit before finishing - "
         "try breaking the request into smaller steps.)"
