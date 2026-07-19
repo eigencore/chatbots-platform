@@ -23,9 +23,9 @@ import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from agent import SERVICE_NAME, __version__
-from agent.api.health import router as health_router
-from agent.core.config import Settings, get_settings
+from service import SERVICE_NAME, __version__
+from service.api.health import router as health_router
+from service.core.config import Settings, get_settings
 
 
 def _configure_logging(settings: Settings) -> None:

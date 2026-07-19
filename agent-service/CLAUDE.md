@@ -14,8 +14,8 @@ A **Customer Support agent** microservice for EigenCore.
 - **LLM (reasoning):** Anthropic **Claude** via the official `anthropic` SDK. Model IDs live in config, never hardcoded (`ANTHROPIC_CHAT_MODEL`, `ANTHROPIC_FAST_MODEL`, `ANTHROPIC_CHAT_FALLBACK_MODEL`).
 - **OCR (perception):** **Mistral OCR** (Document AI mode) — used *only* to extract text/fields from images. It does not make decisions.
 - **Observability:** Langfuse (traces) + structlog (structured logs).
-- **Deploy target:** GCP **Cloud Run**. **Right now we develop locally (with Docker).** The code must be deploy-ready but we do not depend on cloud infra to run or test.
-- **Shape:** one microservice inside the `chatbots-platform` monorepo. The sibling Go `backend/` is being retired; this Python service is the new agent runtime.
+- **Deploy target:** GCP **Cloud Run** — **serverless-oriented from the start** (stateless request handling; no state held in the process). We develop locally (with Docker) and grow toward the cloud gradually; the code stays deploy-ready without depending on cloud infra to run or test.
+- **Shape:** a two-package layout — `agent/` (the provider-neutral brain: loop, tools, later memory/skills) and `service/` (the FastAPI transport). A prior Go implementation was retired; **this Python service is the platform now**, built up gradually.
 
 **Guiding principle — `Agent = Model + Harness`.** The model *reasons*; the harness *guarantees*. Every business decision (approve a payment, issue a refund) is deterministic, testable code — never a free-text LLM judgment.
 
@@ -36,22 +36,26 @@ These are the spine of the design. Do not violate them without an ADR that super
 
 ---
 
-## 3. Lessons inherited from the platform (`../docs`)
+## 3. Hard-won lessons we honor here
 
-The v1 platform (`../ai-platform`) paid for these. Honor them here — see `../docs/v1-lessons.md` and `../docs/architecture.md`.
+Paid for by a prior platform. They hold regardless of stack — keep them.
 
-- **Never hold a DB connection while awaiting the LLM.** v1 exhausted its pool this way (2,651 HTTP 500s in one day; LLM calls take 6–30s). Every DB read/write is a short, per-statement pool call. No transaction spans a provider call.
-- **Idempotency from day one.** Dedup payments by reference + image hash with a unique constraint. Assume every inbound message can be delivered twice.
-- **Dead-letter, never HTTP 200 to hide a failure.** v1 dropped messages by acking errors. Failures must be visible and retryable.
-- **Business-domain-agnostic core.** No client-specific logic baked into code paths. Tenant vocabulary/config is data, not constants.
+- **Never hold a DB connection while awaiting the LLM.** The old runtime exhausted its pool this way (2,651 HTTP 500s in one day; LLM calls take 6–30s). Every DB read/write is a short, per-statement pool call. No transaction spans a provider call.
+- **Idempotency from day one.** Dedup by reference + image hash with a unique constraint. Assume every inbound message can be delivered twice.
+- **Dead-letter, never HTTP 200 to hide a failure.** Dropping messages by acking errors is how the old platform lost data. Failures must be visible and retryable.
+- **Keep the core business-domain-agnostic and config-driven.** No client-specific logic baked into code paths. (Multi-tenancy itself is a *later* phase — see §9; don't add `tenant_id`/RLS yet.)
 - **Secrets in Secret Manager**, never in the service YAML or committed env files. Locally: `.env` (git-ignored).
-- **No orchestration framework.** The platform already evaluated and rejected them (see `../docs/DECISIONS-PENDING.md`). Same call here — our own loop.
+- **No orchestration framework.** A heavy framework buys hidden control flow and version churn — our own ~200-line loop instead.
 
 ---
 
 ## 4. Repository layout
 
-Actual layout today marked ✅; planned modules marked ⛔ (not built yet — do not assume they exist).
+Two packages under `src/`, split by responsibility. The dependency arrow points **one way**:
+`service/` (and a future `worker/`) → `agent/`. The brain never imports the transport — so it
+stays testable in isolation and reusable across entrypoints.
+
+Built today ✅; planned ⛔ (not built — do not assume it exists).
 
 ```
 agent-service/
@@ -59,30 +63,31 @@ agent-service/
 ├── .python-version             ✅ 3.13
 ├── Dockerfile                  ⛔ multi-stage, slim, non-root  (planned)
 ├── Makefile                    ⛔ dev / test / lint / types / eval  (planned)
-├── src/agent/
-│   ├── main.py                 ✅ (placeholder) → FastAPI app + entry webhooks
-│   ├── core/
-│   │   └── config.py           ✅ pydantic-settings, env-driven
-│   ├── api/
-│   │   ├── router.py           ✅ (empty) aggregate router
-│   │   └── v1/health.py        ⚠️  currently `healt.py` (typo, see §9)
-│   ├── harness/                ⛔ loop.py, context.py, budget.py,
-│   │                              compaction.py, permissions.py
-│   ├── llm/                    ⛔ client.py (provider wrapper), schemas.py
-│   ├── tools/                  ⛔ registry.py, base.py, payment_validation/
-│   ├── skills/                 ⛔ loader.py, payment_validation/SKILL.md
-│   ├── sessions/               ⛔ store.py, models.py
-│   └── observability/          ⛔ tracing.py (Langfuse), metrics.py
-├── tests/                      ⛔ unit / integration / contract
-├── evals/                      ⛔ datasets / graders / run_evals.py
+├── src/
+│   ├── agent/                  ·· the brain: provider-neutral, no HTTP/FastAPI imports
+│   │   ├── loop/agent.py       ✅ run_loop (async): reason → act → observe → repeat
+│   │   ├── tools/registry.py   ✅ Tool + ToolRegistry (async execute; returns plain dicts)
+│   │   ├── memory/             ⛔ semantic / episodic / procedural over Postgres  (later)
+│   │   ├── skills/             ⛔ loader.py + on-demand SKILL.md policies  (later)
+│   │   └── runtime/            ⛔ session.py — working-memory assembly per turn  (later)
+│   └── service/                ·· FastAPI transport + wiring (imports agent, never reverse)
+│       ├── main.py             ✅ app factory + lifespan
+│       ├── core/config.py      ✅ pydantic-settings, env-driven
+│       ├── api/health.py       ✅ liveness probe
+│       └── worker/             ⛔ async consumer (e.g. memory consolidation)  (later)
+├── tests/                      ✅ contract (health);  ⛔ unit / integration
+├── evals/                      ⛔ L1 deterministic / L2 component / L3 trajectory
 └── docs/
-    ├── ADR/                    ✅ architecture decision records (ADR-0001 lives here)
+    ├── ADR/                    ✅ ADR-0001 (agent architecture)
     └── runbook.md              ⛔ 3am playbook  (planned)
 ```
 
-> Note: the pyproject package is `agent` (not `cs_agent`). Keep imports as `agent.*`.
+> Imports use the top-level package names `agent.*` and `service.*` (src-layout; no `src.` prefix).
+> The tool registry is **provider-neutral** — it returns plain dicts; the loop adapts them to the
+> Anthropic SDK's types only at the boundary (`cast` in `agent/loop/agent.py`).
 
-**The harness loop, in words** (target design — see ADR-0001):
+**The harness loop, in words** (target design — the core loop in `agent/loop/agent.py` is built,
+the rest is planned):
 `receive message → load session (history + state) → build context (stable-first for prompt caching: system prompt → tool schemas → skill index → active skills → compacted history → new message) → call LLM → if tool call: validate schema → check risk → check budget → execute with timeout → inject result → loop; if text: reply → persist session + full trace.`
 
 ---
@@ -117,6 +122,7 @@ If a change trades one axis for another, say so and let me decide. "It works" is
 - **Style:** `ruff` (line length 88, rules `E,F,I,UP`). Type hints everywhere; `mypy --strict` must pass (pydantic plugin on).
 - **Validation:** `pydantic` / `pydantic-settings` at every boundary (API in, tool calls, config). Structured outputs over free-text parsing.
 - **Async:** all external I/O (`anthropic`, Mistral, DB, HTTP) is async (`httpx` async). Use `context`/timeouts for cancellation.
+- **SDK at the boundary only:** keep provider types out of the core. The registry returns plain dicts; the loop narrows blocks with `isinstance` and `cast`s to the Anthropic types only at the adapter seam (`agent/loop`).
 - **Errors:** explicit, no silent failures. No bare `except`.
 - **Prompts are code:** version them, keep prompt logic separate from business logic. Skills are ≤60 human-written lines — never 300-line LLM-generated files.
 - **Logging:** structlog, structured. Log LLM inputs/outputs for debugging with **PII scrubbing**.
@@ -130,7 +136,7 @@ If a change trades one axis for another, say so and let me decide. "It works" is
 
 ```bash
 uv sync --extra dev            # install (incl. dev tools)
-uv run uvicorn agent.main:app --reload   # run API locally (once main.py is wired)
+uv run uvicorn service.main:app --reload   # run API locally
 uv run ruff check src tests    # lint
 uv run ruff format src tests   # format
 uv run mypy src                # type-check (strict)
@@ -153,17 +159,16 @@ Target: 80%+ coverage on business logic.
 
 ## 9. Current state & open decisions
 
-**Do not implement past this line without confirming with me.** We are making the base robust first.
+**Do not implement past this line without confirming with me.** We make the base robust first and grow the platform gradually.
 
-**Open architectural decisions (do NOT act on these yet):**
-- **Database shape — UNDECIDED.** It will be **PostgreSQL**, but shared-schema (tenant_id columns) vs schema-per-tenant vs db-per-tenant is not decided. **Do not write migrations or ORM models** until this has an ADR. See `../docs/DECISIONS-PENDING.md` for how the platform frames tenancy.
-- Session store backend (Firestore vs Postgres) — pending, tied to the DB decision.
-- Inbound channel (WhatsApp / Web widget) specifics — later phase.
+**Built and green:** the `agent/` ↔ `service/` package split; the async `run_loop` (`agent/loop/agent.py`) and provider-neutral `ToolRegistry` (`agent/tools/registry.py`); `/healthz` with contract tests. `ruff`, `mypy --strict`, and `pytest` all pass locally.
 
-**Scaffold cleanups noted (need your OK before touching):**
-- `src/agent/api/v1/healt.py` → should be `health.py` (typo).
-- `httpx2>=2.7.0` in dev deps looks like a spurious/typo dependency.
-- `README.md` is empty; `main.py` is still the hello-world placeholder.
+**Near-term direction — serverless-ready, single-tenant:**
+- **Single-tenant first.** Multi-tenancy is a deliberate *later* phase — **do not add `tenant_id` columns, RLS, or an org/workspace hierarchy yet.** Design the core so it *can* grow into it; don't build it now.
+- **State backend → PostgreSQL (target, not built).** Memory and sessions will live in Postgres so the request path stays stateless under Cloud Run. **Do not write migrations or ORM models** until it has its own ADR.
+- **Keep the request path stateless** — no shared mutable process state, nothing assuming a single long-lived instance.
+
+**Later phases (not now):** `agent/memory` (Postgres), `agent/skills`, `agent/runtime` (sessions), `service/worker` (async consolidation), Langfuse tracing wiring, Dockerfile + Makefile, and the payment-validation business flow. `README.md` still to be written.
 
 ---
 
@@ -182,5 +187,5 @@ Target: 80%+ coverage on business logic.
 ## 11. Pointers
 
 - Architecture decisions: `docs/ADR/` (start at `0001-agent-architecture-harness.md`).
-- Platform-wide lessons & decisions: `../docs/v1-lessons.md`, `../docs/architecture.md`, `../docs/DECISIONS-PENDING.md`.
 - Runbook (3am): `docs/runbook.md` (planned).
+- Parent monorepo docs (`../docs/*`) describe the retired Go platform and are being realigned — treat them as historical until updated.
