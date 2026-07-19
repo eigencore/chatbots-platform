@@ -139,7 +139,7 @@ uv sync --extra dev            # install (incl. dev tools)
 uv run uvicorn service.main:app --reload   # run API locally
 uv run ruff check src tests    # lint
 uv run ruff format src tests   # format
-uv run mypy src                # type-check (strict)
+uv run mypy src tests          # type-check (strict)
 uv run pytest                  # tests (asyncio_mode=auto, testpaths=tests)
 ```
 

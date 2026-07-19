@@ -29,7 +29,7 @@ repos:
 
       - id: mypy
         name: mypy (strict)
-        entry: bash -c 'cd agent-service && uv run mypy src'
+        entry: bash -c 'cd agent-service && uv run mypy src tests'
         language: system
         files: ^agent-service/
         pass_filenames: false

@@ -9,11 +9,12 @@ be *real* SDK types (pydantic models), not plain dicts.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Awaitable, Callable
-from typing import Any
+from typing import Any, Literal, cast
 
+import anthropic
 from anthropic.types import Message, TextBlock, ToolUseBlock, Usage
 
-from agent.loop.agent import run_loop
+from agent.loop.agent import LoopResult, run_loop
 from agent.tools.registry import Tool, ToolRegistry
 
 _SCHEMA: dict[str, Any] = {"type": "object", "properties": {}}
@@ -30,7 +31,9 @@ def _tool_use(name: str, tool_input: dict[str, Any], block_id: str) -> ToolUseBl
     return ToolUseBlock(type="tool_use", id=block_id, name=name, input=tool_input)
 
 
-def _msg(*blocks: Any, stop_reason: str = "end_turn") -> Message:
+def _msg(
+    *blocks: Any, stop_reason: Literal["end_turn", "tool_use"] = "end_turn"
+) -> Message:
     return Message(
         id="msg_test",
         type="message",
@@ -45,6 +48,20 @@ def _msg(*blocks: Any, stop_reason: str = "end_turn") -> Message:
 
 def _register(reg: ToolRegistry, name: str, fn: Callable[..., Awaitable[str]]) -> None:
     reg.register(Tool(name=name, description="d", input_schema=_SCHEMA, fn=fn))
+
+
+def _run(
+    client: object,
+    model: str,
+    system: str,
+    messages: list[Any],
+    tools: ToolRegistry,
+    **kw: Any,
+) -> Awaitable[LoopResult]:
+    """Run the loop with a fake client, casting at this single test boundary."""
+    return run_loop(
+        cast(anthropic.AsyncAnthropic, client), model, system, messages, tools, **kw
+    )
 
 
 # ---- fake client: non-streaming path -------------------------------------
@@ -74,7 +91,7 @@ async def test_no_tool_call_returns_text_reply() -> None:
     client = FakeClient([_msg(_text("hello world"))])
     messages: list[Any] = [{"role": "user", "content": "hi"}]
 
-    result = await run_loop(client, "m", "sys", messages, ToolRegistry())
+    result = await _run(client, "m", "sys", messages, ToolRegistry())
 
     assert result.reply == "hello world"
     assert result.iterations == 1
@@ -87,7 +104,7 @@ async def test_no_tool_call_returns_text_reply() -> None:
 async def test_system_and_model_reach_the_client() -> None:
     client = FakeClient([_msg(_text("ok"))])
 
-    await run_loop(
+    await _run(
         client,
         "my-model",
         "my-system",
@@ -118,7 +135,7 @@ async def test_tool_call_executes_then_returns_final_text() -> None:
     )
     messages: list[Any] = [{"role": "user", "content": "add 2 and 3"}]
 
-    result = await run_loop(client, "m", "sys", messages, reg)
+    result = await _run(client, "m", "sys", messages, reg)
 
     assert ran == [(2, 3)]  # the tool actually ran, with parsed args
     assert result.reply == "the answer is 5"
@@ -149,7 +166,7 @@ async def test_hits_iteration_limit_guardrail() -> None:
     ]
     client = FakeClient(responses)
 
-    result = await run_loop(
+    result = await _run(
         client, "m", "sys", [{"role": "user", "content": "spin"}], reg, max_iterations=3
     )
 
@@ -206,7 +223,7 @@ async def test_streaming_emits_deltas_and_returns_final_text() -> None:
         if kind == "text":
             seen.append(event["delta"])
 
-    result = await run_loop(
+    result = await _run(
         client,
         "m",
         "sys",
@@ -253,7 +270,7 @@ class FallbackClient:
 async def test_streaming_failure_falls_back_to_create() -> None:
     client = FallbackClient(_msg(_text("fallback reply")))
 
-    result = await run_loop(
+    result = await _run(
         client,
         "m",
         "sys",
