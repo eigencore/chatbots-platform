@@ -103,6 +103,8 @@ async def chat_stream(
             try:
                 await task
             except asyncio.CancelledError:
+                # Expected: task.cancel() above surfaces as CancelledError here.
+                # Swallow it so the generator closes cleanly on client teardown.
                 pass
 
     return StreamingResponse(events(), media_type="text/event-stream")
