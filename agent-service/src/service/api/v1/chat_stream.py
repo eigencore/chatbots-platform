@@ -50,6 +50,10 @@ async def chat_stream(
         # Runs inside the loop's streaming read; hand deltas to the SSE side.
         if kind == "text":
             queue.put_nowait(("delta", event["delta"]))
+        elif kind == "limit_reached":
+            # Lets the client tell a natural "done" apart from hitting the
+            # iteration cap (the canned reply still arrives as `done` after).
+            queue.put_nowait(("limit_reached", event))
 
     async def drive() -> None:
         messages: list[MessageParam] = [{"role": "user", "content": req.message}]
@@ -69,6 +73,16 @@ async def chat_stream(
             # SSE event (never a raw trace) instead of a 502.
             log.error("llm.provider_error", error=str(exc), path="/v1/chat/stream")
             queue.put_nowait(("error", "The assistant is temporarily unavailable."))
+        except Exception as exc:
+            # Any non-provider failure (bug, config, transport) must not break
+            # the stream silently — headers are already gone, so emit an opaque
+            # error event and log the detail server-side.
+            log.error(
+                "chat_stream.unexpected_error",
+                error=str(exc),
+                path="/v1/chat/stream",
+            )
+            queue.put_nowait(("error", "Something went wrong while streaming."))
         finally:
             queue.put_nowait(_DONE)
 
@@ -82,6 +96,13 @@ async def chat_stream(
                 kind, payload = item
                 yield _sse(kind, payload)
         finally:
-            await asyncio.gather(task)  # ensure the loop task is awaited/cleaned up
+            # Client disconnected (or generator closed): cancel the loop task so
+            # it stops calling the provider. A bare ``gather`` would *wait* for
+            # it, burning tokens after the client is gone — costly on Cloud Run.
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
     return StreamingResponse(events(), media_type="text/event-stream")
