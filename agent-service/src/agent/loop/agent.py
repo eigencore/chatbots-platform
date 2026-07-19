@@ -4,7 +4,7 @@ Every agent framework is ultimately this while-loop with more indirection:
 
     while not done:
         response = llm(messages, tools)      # resons
-        if response asks for tools:          
+        if response asks for tools:
             results = run(tool_calls)        # act
             messages += results              # observe
         else:
@@ -45,22 +45,23 @@ class LoopResult:
     tool_calls: list[LoopEvent] = field(default_factory=list)
     iterations: int = 0
 
+
 async def run_loop(
-        client: anthropic.AsyncAnthropic,
-        model: str,
-        system: str,
-        messages: list[MessageParam],
-        tools: ToolRegistry,
-        max_iterations: int = 10,
-        max_tokens: int = 2048,
-        observer: Observer | None = None,
-        stream: bool = False,
+    client: anthropic.AsyncAnthropic,
+    model: str,
+    system: str,
+    messages: list[MessageParam],
+    tools: ToolRegistry,
+    max_iterations: int = 10,
+    max_tokens: int = 2048,
+    observer: Observer | None = None,
+    stream: bool = False,
 ) -> LoopResult:
     """Run one agent turn. `messages` is mutated in place - after the call it
     contains the full working memory of the turn (assistant thoughts, tool
     calls, tool results), which is exactly what gets traced.
-    
-    stream=True emits the assistant's text as it's generated (notify("text", 
+
+    stream=True emits the assistant's text as it's generated (notify("text",
     {"delta": ...})) so a gateway can show it appear token by token - used by
     the web UI. Falls back to a single call for clients without streaming.
     """
@@ -80,14 +81,17 @@ async def run_loop(
         if can_stream:
             try:
                 async with client.messages.stream(
-                    model=model, system=system, messages=messages,
-                    tools=tool_schemas, max_tokens=max_tokens,
+                    model=model,
+                    system=system,
+                    messages=messages,
+                    tools=tool_schemas,
+                    max_tokens=max_tokens,
                 ) as s:
                     async for delta in s.text_stream:
                         notify("text", {"delta": delta})
                     response = await s.get_final_message()
             except Exception:
-                response = None # any stream hiccup -> fall back to one call
+                response = None  # any stream hiccup -> fall back to one call
         if response is None:
             response = await client.messages.create(
                 model=model,
@@ -96,14 +100,17 @@ async def run_loop(
                 tools=tool_schemas,
                 max_tokens=max_tokens,
             )
-        notify("llm", {
-            "iteration": iteration,
-            "stop_reason": response.stop_reason,
-            "usage": {
-                "in": response.usage.input_tokens,
-                "out": response.usage.output_tokens,
+        notify(
+            "llm",
+            {
+                "iteration": iteration,
+                "stop_reason": response.stop_reason,
+                "usage": {
+                    "in": response.usage.input_tokens,
+                    "out": response.usage.output_tokens,
+                },
             },
-        })
+        )
 
         # the assistant's turn (text and/or tool requests) joins working memory.
         # Output blocks fed back as input params — cast at the SDK boundary.
@@ -131,112 +138,9 @@ async def run_loop(
                 {"type": "tool_result", "tool_use_id": call.id, "content": output}
             )
         messages.append({"role": "user", "content": tool_results})
-        
+
     result.reply = (
         "(I hit my iteration limit before finishing - "
         "try breaking the request into smaller steps.)"
     )
     return result
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

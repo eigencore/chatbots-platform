@@ -1,0 +1,44 @@
+# Local mirror of the agent-service CI gate (ci-agent-service.yml).
+# Fast checks (ruff + mypy) block the commit; tests block the push.
+#
+# One-time setup (from the repo root):
+#   uv run --project agent-service pre-commit install
+# It wires both hook types via default_install_hook_types below.
+#
+# Scoped to ^agent-service/ so other parts of the monorepo don't trigger it.
+default_install_hook_types: [pre-commit, pre-push]
+
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff (lint)
+        entry: bash -c 'cd agent-service && uv run ruff check src tests'
+        language: system
+        files: ^agent-service/
+        pass_filenames: false
+        stages: [pre-commit]
+
+      - id: ruff-format
+        name: ruff (format check)
+        entry: bash -c 'cd agent-service && uv run ruff format --check src tests'
+        language: system
+        files: ^agent-service/
+        pass_filenames: false
+        stages: [pre-commit]
+
+      - id: mypy
+        name: mypy (strict)
+        entry: bash -c 'cd agent-service && uv run mypy src'
+        language: system
+        files: ^agent-service/
+        pass_filenames: false
+        stages: [pre-commit]
+
+      - id: pytest
+        name: pytest
+        entry: bash -c 'cd agent-service && uv run pytest -q'
+        language: system
+        files: ^agent-service/
+        pass_filenames: false
+        stages: [pre-push]
