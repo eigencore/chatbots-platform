@@ -20,12 +20,16 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import structlog
+from anthropic import APIError
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from service import SERVICE_NAME, __version__
+from service.api.errors import handle_provider_error
 from service.api.health import router as health_router
+from service.api.v1.router import router as v1_router
 from service.core.config import Settings, get_settings
+from service.core.llm import build_anthropic_client
 
 
 def _configure_logging(settings: Settings) -> None:
@@ -68,8 +72,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         version=__version__,
         environment=settings.environment,
     )
-    yield
-    log.info("service.stop", service=SERVICE_NAME)
+    # Build the LLM client once and reuse it — a per-request client would leak
+    # connections. Routes reach it via the get_llm_client dependency.
+    app.state.llm = build_anthropic_client(settings)
+    try:
+        yield
+    finally:
+        await app.state.llm.close()
+        log.info("service.stop", service=SERVICE_NAME)
 
 
 def create_app() -> FastAPI:
@@ -97,7 +107,11 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    # Provider failures become a clean 502, never a raw stack trace.
+    app.add_exception_handler(APIError, handle_provider_error)
+
     app.include_router(health_router)
+    app.include_router(v1_router)
 
     return app
 
