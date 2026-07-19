@@ -243,7 +243,10 @@ async def test_streaming_emits_deltas_and_returns_final_text() -> None:
 
 class _BoomStream:
     async def __aenter__(self) -> _BoomStream:
-        raise RuntimeError("stream down")
+        # Network-style failure: the kind of error a stream fallback should
+        # recover from. RuntimeError and friends would be real bugs and must
+        # propagate, not be swallowed.
+        raise ConnectionError("stream down")
 
     async def __aexit__(self, *exc: object) -> bool:
         return False
@@ -269,6 +272,7 @@ class FallbackClient:
 
 async def test_streaming_failure_falls_back_to_create() -> None:
     client = FallbackClient(_msg(_text("fallback reply")))
+    events: list[tuple[str, dict[str, Any]]] = []
 
     result = await _run(
         client,
@@ -277,7 +281,10 @@ async def test_streaming_failure_falls_back_to_create() -> None:
         [{"role": "user", "content": "hi"}],
         ToolRegistry(),
         stream=True,
+        observer=lambda kind, ev: events.append((kind, ev)),
     )
 
     assert result.reply == "fallback reply"
     assert client.messages.create_calls == 1
+    # The hiccup must be observable, not swallowed silently.
+    assert any(kind == "stream_error" for kind, _ in events)
