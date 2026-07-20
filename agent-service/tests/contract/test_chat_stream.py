@@ -11,9 +11,12 @@ from typing import Any
 
 import httpx
 import pytest
-from anthropic.types import Message, TextBlock, Usage
+from anthropic.types import Message, TextBlock, ToolUseBlock, Usage
 
+from agent.tools import build_registry
+from agent.tools.registry import ToolRegistry
 from service.core.llm import get_llm_client
+from service.core.tooling import get_registry
 from service.main import create_app
 
 
@@ -67,6 +70,7 @@ class _FakeClient:
 async def stream_client() -> AsyncIterator[httpx.AsyncClient]:
     app = create_app()
     app.dependency_overrides[get_llm_client] = _FakeClient
+    app.dependency_overrides[get_registry] = ToolRegistry
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
@@ -118,6 +122,7 @@ class _CrashClient:
 async def crash_client() -> AsyncIterator[httpx.AsyncClient]:
     app = create_app()
     app.dependency_overrides[get_llm_client] = _CrashClient
+    app.dependency_overrides[get_registry] = ToolRegistry
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
@@ -139,3 +144,77 @@ async def test_chat_stream_maps_unexpected_error_to_sse_event(
     assert "Something went wrong" in body
     # The internal detail is not leaked to the caller.
     assert "sdk blew up" not in body
+
+
+# ---- tool call surfaced as an SSE `tool` event ----------------------------
+
+
+def _tool_use(name: str, tool_input: dict[str, Any]) -> Message:
+    return Message(
+        id="msg_tool",
+        type="message",
+        role="assistant",
+        model="claude-test",
+        content=[
+            ToolUseBlock(type="tool_use", id="toolu_1", name=name, input=tool_input)
+        ],
+        stop_reason="tool_use",
+        stop_sequence=None,
+        usage=Usage(input_tokens=1, output_tokens=1),
+    )
+
+
+class _ToolThenTextMessages:
+    """Stream 1: a tool_use (no text deltas). Stream 2: the final text answer."""
+
+    def __init__(self) -> None:
+        self._streams = [
+            _FakeStream([], _tool_use("get_order", {"order_id": "ord_0001"})),
+            _FakeStream(["listo"], _final("listo")),
+        ]
+
+    def stream(self, **kwargs: Any) -> _FakeStream:
+        return self._streams.pop(0)
+
+
+class _ToolClient:
+    def __init__(self) -> None:
+        self.messages = _ToolThenTextMessages()
+
+
+@pytest.fixture
+async def tool_client() -> AsyncIterator[httpx.AsyncClient]:
+    app = create_app()
+    app.dependency_overrides[get_llm_client] = _ToolClient
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v1/orders/ord_0001"
+        return httpx.Response(200, json={"id": "ord_0001", "status": "active"})
+
+    bnpl = httpx.AsyncClient(
+        transport=httpx.MockTransport(handle), base_url="http://bnpl"
+    )
+    app.dependency_overrides[get_registry] = lambda: build_registry(bnpl)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+        yield c
+    await bnpl.aclose()
+
+
+async def test_chat_stream_surfaces_tool_calls(tool_client: httpx.AsyncClient) -> None:
+    body = ""
+    async with tool_client.stream(
+        "POST", "/v1/chat/stream", json={"message": "estado de ord_0001?"}
+    ) as resp:
+        assert resp.status_code == 200
+        async for chunk in resp.aiter_text():
+            body += chunk
+
+    # the tool call is visible in the stream: name + args + result preview...
+    assert "event: tool" in body
+    assert "get_order" in body
+    assert "ord_0001" in body
+    # ...and the final answer still streams and closes with done
+    assert "event: delta" in body
+    assert "event: done" in body

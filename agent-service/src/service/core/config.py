@@ -54,6 +54,10 @@ class Settings(BaseSettings):
         alias="ANTHROPIC_CHAT_FALLBACK_MODEL",
     )
 
+    # --- External systems ---
+    # BNPL backend the agent's tools query (see agent/tools/bnpl.py).
+    bnpl_api_url: str = Field(default="http://localhost:3001", alias="BNPL_API_URL")
+
     @field_validator("allowed_origins", mode="before")
     @classmethod
     def split_origins(cls, v: str | list[str]) -> list[str]:
