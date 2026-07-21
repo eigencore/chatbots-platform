@@ -17,6 +17,7 @@ from agent.loop.agent import run_loop
 from agent.tools.registry import ToolRegistry
 from service.core.config import Settings, get_settings
 from service.core.llm import get_llm_client
+from service.core.tooling import get_registry
 
 router = APIRouter(tags=["chat"])
 
@@ -39,6 +40,7 @@ async def chat(
     req: ChatRequest,
     client: AsyncAnthropic = Depends(get_llm_client),
     settings: Settings = Depends(get_settings),
+    tools: ToolRegistry = Depends(get_registry),
 ) -> ChatResponse:
     messages: list[MessageParam] = [{"role": "user", "content": req.message}]
     result = await run_loop(
@@ -46,6 +48,6 @@ async def chat(
         model=settings.anthropic_chat_model,
         system=DEFAULT_SYSTEM,
         messages=messages,
-        tools=ToolRegistry(),
+        tools=tools,
     )
     return ChatResponse(reply=result.reply, iterations=result.iterations)

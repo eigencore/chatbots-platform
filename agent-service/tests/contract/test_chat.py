@@ -15,7 +15,9 @@ import httpx
 import pytest
 from anthropic.types import Message, TextBlock, Usage
 
+from agent.tools.registry import ToolRegistry
 from service.core.llm import get_llm_client
+from service.core.tooling import get_registry
 from service.main import create_app
 
 
@@ -42,6 +44,7 @@ class _FakeClient:
 async def chat_client() -> AsyncIterator[httpx.AsyncClient]:
     app = create_app()
     app.dependency_overrides[get_llm_client] = _FakeClient
+    app.dependency_overrides[get_registry] = ToolRegistry
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
@@ -77,6 +80,7 @@ class _BoomClient:
 async def boom_client() -> AsyncIterator[httpx.AsyncClient]:
     app = create_app()
     app.dependency_overrides[get_llm_client] = _BoomClient
+    app.dependency_overrides[get_registry] = ToolRegistry
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         yield c

@@ -26,6 +26,7 @@ from agent.tools.registry import ToolRegistry
 from service.api.v1.chat import DEFAULT_SYSTEM, ChatRequest
 from service.core.config import Settings, get_settings
 from service.core.llm import get_llm_client
+from service.core.tooling import get_registry
 
 log = structlog.get_logger()
 
@@ -43,6 +44,7 @@ async def chat_stream(
     req: ChatRequest,
     client: AsyncAnthropic = Depends(get_llm_client),
     settings: Settings = Depends(get_settings),
+    tools: ToolRegistry = Depends(get_registry),
 ) -> StreamingResponse:
     queue: asyncio.Queue[Any] = asyncio.Queue()
 
@@ -50,6 +52,19 @@ async def chat_stream(
         # Runs inside the loop's streaming read; hand deltas to the SSE side.
         if kind == "text":
             queue.put_nowait(("delta", event["delta"]))
+        elif kind == "tool":
+            # Surface the tool call for transparency: name + args + a short
+            # preview of the result (the full result stays inside the loop).
+            queue.put_nowait(
+                (
+                    "tool",
+                    {
+                        "tool": event["tool"],
+                        "args": event["args"],
+                        "output": event["output"][:500],
+                    },
+                )
+            )
         elif kind == "limit_reached":
             # Lets the client tell a natural "done" apart from hitting the
             # iteration cap (the canned reply still arrives as `done` after).
@@ -63,7 +78,7 @@ async def chat_stream(
                 model=settings.anthropic_chat_model,
                 system=DEFAULT_SYSTEM,
                 messages=messages,
-                tools=ToolRegistry(),
+                tools=tools,
                 observer=observer,
                 stream=True,
             )
