@@ -4,11 +4,15 @@ services:
     # (>= 0.8, required by rag-design.md).
     image: pgvector/pgvector:pg18
     environment:
-      POSTGRES_DB: chatbots_platform
-      POSTGRES_USER: chatbots
-      POSTGRES_PASSWORD: chatbots
+      POSTGRES_DB: ${POSTGRES_DB:-chatbots_platform}
+      POSTGRES_USER: ${POSTGRES_USER:-chatbots}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chatbots}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U chatbots -d chatbots_platform"]
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-chatbots} -d ${POSTGRES_DB:-chatbots_platform}",
+        ]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -17,5 +21,61 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql
 
+  # BNPL mock server (Hono + Bun). External system the agent's tools call.
+  mock-server:
+    build:
+      context: ./mock-server
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./mock-server:/app
+      - mock_server_node_modules:/app/node_modules
+
+  # Agent service (FastAPI + uv). The chat loop backend.
+  agent-service:
+    build:
+      context: ./agent-service
+    env_file:
+      - path: ./agent-service/.env
+        required: false
+    environment:
+      # Override the .env's localhost defaults so the container reaches its
+      # peers by compose service name. Browser-facing URLs (e.g. the
+      # frontend's VITE_AGENT_API_URL) stay on localhost — see frontend/.env.
+      BNPL_API_URL: http://mock-server:3001
+      AGENT_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-chatbots}:${POSTGRES_PASSWORD:-chatbots}@postgres:5432/${POSTGRES_DB:-chatbots_platform}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mock-server:
+        condition: service_started
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./agent-service:/app
+      - agent_service_venv:/app/.venv
+
+  # Frontend (React 19 + Vite + Bun).
+  frontend:
+    build:
+      context: ./frontend
+    env_file:
+      - path: ./frontend/.env
+        required: false
+    depends_on:
+      - agent-service
+      - mock-server
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+
 volumes:
   postgres_data:
+  # Named volumes over the deps directories the bind mounts would otherwise
+  # shadow — keeps container-installed deps (Linux) instead of the host's
+  # (macOS venv / native node_modules bindings would break in-container).
+  agent_service_venv:
+  frontend_node_modules:
+  mock_server_node_modules:
