@@ -1,25 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
-import { apiRequest, ApiError, getActorHeaders, getApiBaseUrl, getWorkspaceId } from '../../lib/api-client'
+import { ApiError, getWorkspaceId } from '../../lib/api-client'
+import type { Agent } from './ai-chat.schema'
 import {
   ChatMessageSchema,
   ConversationSchema,
-  StreamErrorSchema,
-  StreamMessageEndSchema,
-  StreamMessageStartSchema,
-  StreamTextDeltaSchema,
-  StreamToolResultSchema,
-  StreamToolUseStartSchema,
-  StreamUsageSchema,
   type ChatMessage,
   type Conversation,
   type ConversationStatus,
   type StreamUsage,
 } from './ai-chat.schema'
-
-const ConversationsResponseSchema = z.array(ConversationSchema)
-const ChatMessagesResponseSchema = z.array(ChatMessageSchema)
-const DeleteConversationResponseSchema = z.object({ status: z.literal('archived') })
 
 export type ChatFilters = {
   query: string
@@ -58,10 +48,67 @@ export type StreamHandlers = {
   onEvent?: (state: StreamingChatState) => void
 }
 
-async function fetchConversations(filters: ChatFilters): Promise<Conversation[]> {
-  const conversations = await apiRequest('/api/v1/conversations', { responseSchema: ConversationsResponseSchema })
-  const normalizedQuery = filters.query.trim().toLowerCase()
+// ---------------------------------------------------------------------------
+// Local store — conversations + messages persisted in sessionStorage.
+//
+// The agent-service is stateless (no /api/v1/conversations), so the UI's
+// sidebar and history are backed by the browser. This keeps the existing
+// AiChatPage view untouched while it talks to the real agent loop.
+// ---------------------------------------------------------------------------
 
+const STORAGE_KEY = 'agent-chat-state'
+const AGENT_API_URL = import.meta.env.VITE_AGENT_API_URL ?? 'http://localhost:8000'
+
+type StoreShape = Record<string, { conversation: Conversation; messages: ChatMessage[] }>
+
+const StoreEntrySchema = z.object({ conversation: ConversationSchema, messages: z.array(ChatMessageSchema) })
+const StoreSchema = z.record(z.string(), StoreEntrySchema)
+
+function emptyState(): StreamingChatState {
+  return { assistantMessageId: null, model: null, stopReason: null, text: '', tools: [], usage: null }
+}
+
+function loadStore(): StoreShape {
+  try {
+    const raw = sessionStorage.getItem(STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = StoreSchema.safeParse(JSON.parse(raw))
+    return parsed.success ? parsed.data : {}
+  } catch {
+    return {}
+  }
+}
+
+// In-memory cache mirrored from sessionStorage so reads are synchronous.
+let cache: StoreShape = loadStore()
+
+function writeStore(store: StoreShape): void {
+  cache = store
+  try {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(store))
+  } catch {
+    // Quota / serialization errors: degrade silently — the UI re-reads what it can.
+  }
+}
+
+function nowIso(): string {
+  return new Date().toISOString()
+}
+
+function uuid(): string {
+  return crypto.randomUUID()
+}
+
+// ---------------------------------------------------------------------------
+// Conversations + messages (local)
+// ---------------------------------------------------------------------------
+
+async function fetchConversations(filters: ChatFilters): Promise<Conversation[]> {
+  const store = cache
+  let conversations = Object.values(store).map((entry) => entry.conversation)
+  conversations.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+
+  const normalizedQuery = filters.query.trim().toLowerCase()
   return conversations.filter((conversation) => {
     const matchesStatus = filters.status === 'all' || conversation.status === filters.status
     const matchesQuery = normalizedQuery.length === 0 || [conversation.title, conversation.agentId].some((value) => value.toLowerCase().includes(normalizedQuery))
@@ -70,20 +117,59 @@ async function fetchConversations(filters: ChatFilters): Promise<Conversation[]>
 }
 
 async function createConversation(values: CreateConversationValues): Promise<Conversation> {
-  return apiRequest('/api/v1/conversations', { body: values, method: 'POST', responseSchema: ConversationSchema })
+  const id = uuid()
+  const timestamp = nowIso()
+  const conversation: Conversation = ConversationSchema.parse({
+    agentId: values.agentId,
+    createdAt: timestamp,
+    id,
+    status: 'active',
+    title: values.title?.trim() || 'New chat',
+    updatedAt: timestamp,
+    workspaceId: 'local',
+  })
+  const store = { ...cache }
+  store[id] = { conversation, messages: [] }
+  writeStore(store)
+  return conversation
 }
 
 async function updateConversation(conversationId: string, values: UpdateConversationValues): Promise<Conversation> {
-  return apiRequest(`/api/v1/conversations/${conversationId}`, { body: values, method: 'PATCH', responseSchema: ConversationSchema })
+  const store = { ...cache }
+  const entry = store[conversationId]
+  if (!entry) throw new Error('Conversation not found')
+  if (values.title !== undefined) entry.conversation.title = values.title
+  if (values.status !== undefined) entry.conversation.status = values.status
+  entry.conversation.updatedAt = nowIso()
+  writeStore(store)
+  return entry.conversation
 }
 
 async function deleteConversation(conversationId: string): Promise<void> {
-  await apiRequest(`/api/v1/conversations/${conversationId}`, { method: 'DELETE', responseSchema: DeleteConversationResponseSchema })
+  const store = { ...cache }
+  delete store[conversationId]
+  writeStore(store)
 }
 
 async function fetchMessages(conversationId: string): Promise<ChatMessage[]> {
-  return apiRequest(`/api/v1/conversations/${conversationId}/messages`, { responseSchema: ChatMessagesResponseSchema })
+  return cache[conversationId]?.messages ?? []
 }
+
+function appendMessages(conversationId: string, messages: ChatMessage[]): void {
+  const store = { ...cache }
+  const entry = store[conversationId]
+  if (!entry) return
+  entry.messages.push(...messages)
+  entry.conversation.updatedAt = nowIso()
+  writeStore(store)
+}
+
+// ---------------------------------------------------------------------------
+// Streaming: POST /v1/chat/stream against the agent-service.
+//
+// Translates the agent-service SSE protocol (delta/tool/done/error) into the
+// StreamingChatState shape the AiChatPage view already consumes.
+// ---------------------------------------------------------------------------
 
 export async function sendChatMessageStream(
   conversationId: string,
@@ -91,36 +177,67 @@ export async function sendChatMessageStream(
   signal: AbortSignal,
   handlers: StreamHandlers = {},
 ): Promise<StreamingChatState> {
-  const headers = new Headers()
-  headers.set('Content-Type', 'application/json')
-  headers.set('X-Workspace-ID', getWorkspaceId())
-  for (const [key, value] of Object.entries(getActorHeaders())) headers.set(key, value)
-
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/conversations/${conversationId}/messages`, {
-    body: JSON.stringify({ content }),
-    credentials: 'include',
-    headers,
+  const response = await fetch(`${AGENT_API_URL}/v1/chat/stream`, {
+    body: JSON.stringify({ message: content }),
+    headers: { 'Content-Type': 'application/json' },
     method: 'POST',
     signal,
   })
 
   if (!response.ok) {
-    const message = await readErrorMessage(response)
-    throw new ApiError(message, response.status >= 400 && response.status < 500 ? 'client' : 'server', response.status)
+    throw new ApiError(await readErrorMessage(response), response.status >= 400 && response.status < 500 ? 'client' : 'server', response.status)
   }
 
   if (!response.body) {
     throw new ApiError('Streaming response was empty', 'parse', response.status)
   }
 
-  return readSseStream(response.body, handlers)
+  const finalState = await readSseStream(response.body, handlers)
+
+  // Persist the turn locally so it survives navigation / reload.
+  const timestamp = nowIso()
+  const userMessage: ChatMessage = ChatMessageSchema.parse({
+    contentJson: [{ type: 'text', text: content }],
+    conversationId,
+    createdAt: timestamp,
+    id: uuid(),
+    inputTokens: null,
+    model: null,
+    outputTokens: null,
+    role: 'user',
+    stopReason: null,
+  })
+
+  const assistantContentJson: ChatMessage['contentJson'] = []
+  for (const tool of finalState.tools) {
+    assistantContentJson.push({ type: 'tool_use', id: tool.id, input: tool.input ?? {}, name: tool.name })
+    assistantContentJson.push({ content: tool.content, isError: tool.isError ?? false, toolUseId: tool.id, type: 'tool_result' })
+  }
+  if (finalState.text.length > 0) {
+    assistantContentJson.push({ type: 'text', text: finalState.text })
+  }
+
+  const assistantMessage: ChatMessage = ChatMessageSchema.parse({
+    contentJson: assistantContentJson,
+    conversationId,
+    createdAt: nowIso(),
+    id: uuid(),
+    inputTokens: null,
+    model: null,
+    outputTokens: null,
+    role: 'assistant',
+    stopReason: null,
+  })
+
+  appendMessages(conversationId, [userMessage, assistantMessage])
+  return finalState
 }
 
 async function readSseStream(body: ReadableStream<Uint8Array>, handlers: StreamHandlers): Promise<StreamingChatState> {
   const reader = body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
-  let state: StreamingChatState = { assistantMessageId: null, model: null, stopReason: null, text: '', tools: [], usage: null }
+  let state: StreamingChatState = emptyState()
 
   while (true) {
     const { done, value } = await reader.read()
@@ -150,33 +267,24 @@ function applySseFrame(state: StreamingChatState, frame: string): StreamingChatS
 
   const payload = JSON.parse(data) as unknown
   switch (event) {
-    case 'message_start': {
-      const parsed = StreamMessageStartSchema.parse(payload)
-      return { ...state, assistantMessageId: parsed.id, model: parsed.model }
+    case 'delta': {
+      // data is a JSON string — one text chunk.
+      const delta = typeof payload === 'string' ? payload : String(payload)
+      return { ...state, text: `${state.text}${delta}` }
     }
-    case 'text_delta': {
-      const parsed = StreamTextDeltaSchema.parse(payload)
-      return { ...state, text: `${state.text}${parsed.delta}` }
-    }
-    case 'tool_use_start': {
-      const parsed = StreamToolUseStartSchema.parse(payload)
-      return { ...state, tools: [...state.tools, { id: parsed.id, name: parsed.name, pending: true }] }
-    }
-    case 'tool_result': {
-      const parsed = StreamToolResultSchema.parse(payload)
+    case 'tool': {
+      // data is { tool, args, output } — the call arrives already resolved.
+      const toolEvent = z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()).optional(), output: z.unknown() }).parse(payload)
       return {
         ...state,
-        tools: state.tools.map((tool) => tool.id === parsed.toolUseId ? { ...tool, content: parsed.content, input: parsed.input, isError: parsed.isError ?? false, pending: false } : tool),
+        tools: [...state.tools, { content: toolEvent.output, id: uuid(), input: toolEvent.args, isError: false, name: toolEvent.tool, pending: false }],
       }
     }
-    case 'usage':
-      return { ...state, usage: StreamUsageSchema.parse(payload) }
-    case 'message_end': {
-      const parsed = StreamMessageEndSchema.parse(payload)
-      return { ...state, assistantMessageId: parsed.id, stopReason: parsed.stopReason }
-    }
+    case 'done':
+      // data is the full reply string — already accumulated via deltas.
+      return { ...state, stopReason: 'end_turn' }
     case 'error':
-      throw new Error(StreamErrorSchema.parse(payload).error)
+      throw new Error(typeof payload === 'string' ? payload : 'Stream error')
     default:
       return state
   }
@@ -184,12 +292,17 @@ function applySseFrame(state: StreamingChatState, frame: string): StreamingChatS
 
 async function readErrorMessage(response: Response): Promise<string> {
   try {
-    const payload = z.object({ error: z.string() }).safeParse(await response.json())
-    return payload.success ? payload.data.error : `Request failed with ${response.status}`
+    const payload = z.object({ detail: z.string().optional(), error: z.string().optional() }).safeParse(await response.json())
+    return payload.success ? (payload.data.detail ?? payload.data.error ?? `Request failed with ${response.status}`) : `Request failed with ${response.status}`
   } catch {
     return `Request failed with ${response.status}`
   }
 }
+
+// ---------------------------------------------------------------------------
+// Hooks — same names/signatures the AiChatPage already imports.
+// Query keys match the prefixes the page invalidates after streaming/mutations.
+// ---------------------------------------------------------------------------
 
 export function useChatConversations(filters: ChatFilters) {
   return useQuery({ queryFn: () => fetchConversations(filters), queryKey: ['ai-chat', getWorkspaceId(), filters] })
@@ -205,18 +318,40 @@ export function useChatMessages(conversationId: string | null) {
 
 export function useCreateChatConversation() {
   const queryClient = useQueryClient()
-  return useMutation({ mutationFn: createConversation, onSuccess: async () => queryClient.invalidateQueries({ queryKey: ['ai-chat'] }) })
+  return useMutation({
+    mutationFn: createConversation,
+    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['ai-chat'] }) },
+  })
 }
 
 export function useUpdateChatConversation() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ conversationId, values }: { conversationId: string; values: UpdateConversationValues }) => updateConversation(conversationId, values),
-    onSuccess: async () => queryClient.invalidateQueries({ queryKey: ['ai-chat'] }),
+    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['ai-chat'] }) },
   })
 }
 
 export function useDeleteChatConversation() {
   const queryClient = useQueryClient()
-  return useMutation({ mutationFn: deleteConversation, onSuccess: async () => queryClient.invalidateQueries({ queryKey: ['ai-chat'] }) })
+  return useMutation({
+    mutationFn: deleteConversation,
+    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['ai-chat'] }) },
+  })
+}
+
+// Local stub — the agent-service has no /api/v1/agents endpoint. We return one
+// hardcoded agent so the NewChatDrawer's <select> has something to show.
+// The AiChatPage imports useAgents from this module (not from agents.api).
+const LOCAL_AGENT: Agent = {
+  color: 'var(--accent)',
+  description: 'Local agent backed by the agent-service loop',
+  icon: 'bot',
+  id: 'agent-local',
+  model: 'claude-sonnet-5',
+  name: 'Agent (local)',
+}
+
+export function useAgents(_filters: { query: string }) {
+  return useQuery({ queryFn: async () => [LOCAL_AGENT], queryKey: ['agents', 'local'] })
 }

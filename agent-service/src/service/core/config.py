@@ -58,6 +58,18 @@ class Settings(BaseSettings):
     # BNPL backend the agent's tools query (see agent/tools/bnpl.py).
     bnpl_api_url: str = Field(default="http://localhost:3001", alias="BNPL_API_URL")
 
+    # --- Database (agent memory & sessions) ---
+    # Async SQLAlchemy URL for the shared `chatbots_platform` Postgres; this
+    # service owns the `agent` schema within it. The `+asyncpg` driver is
+    # required for the async engine. The default targets the compose Postgres
+    # for local dev; deployed environments override via a real env var / Secret
+    # Manager. This value is *injected into* agent/memory at wiring time — the
+    # brain never reads this Settings object (see CLAUDE.md §4).
+    agent_database_url: str = Field(
+        default="postgresql+asyncpg://chatbots:chatbots@localhost:5432/chatbots_platform",
+        alias="AGENT_DATABASE_URL",
+    )
+
     @field_validator("allowed_origins", mode="before")
     @classmethod
     def split_origins(cls, v: str | list[str]) -> list[str]:

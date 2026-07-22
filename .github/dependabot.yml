@@ -1,0 +1,42 @@
+version: 2
+
+updates:
+  - package-ecosystem: uv
+    directory: /agent-service
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      fastapi:
+        patterns: ["fastapi", "pydantic*"]
+      anthropic:
+        patterns: ["anthropic"]
+      lint-test:
+        patterns: ["ruff", "mypy", "pytest*", "pytest-*"]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      react:
+        patterns: ["react", "react-dom", "@types/react*"]
+      tanstack:
+        patterns: ["@tanstack/*"]
+      build:
+        patterns: ["vite", "@vitejs/*", "typescript"]
+      test:
+        patterns: ["vitest", "@vitest/*", "@testing-library/*"]
+
+  - package-ecosystem: npm
+    directory: /mock-server
+    schedule:
+      interval: weekly
+      day: monday
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday

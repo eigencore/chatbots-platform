@@ -2,21 +2,11 @@ import { createRootRoute, createRoute, createRouter, Navigate, Outlet } from '@t
 import { AppShell } from '../components/layout/app-shell'
 import { getDefaultOrgSlug, getDefaultWorkspaceSlug } from '../lib/api-client'
 import {
-  AgentsRoutePage,
   AiChatRoutePage,
-  AuditLogsRoutePage,
-  ChannelsRoutePage,
-  ContactsRoutePage,
   DashboardRoutePage,
-  KnowledgeBasesRoutePage,
   LoginRoutePage,
-  McpServersRoutePage,
-  OcrRoutePage,
-  OrganizationSettingsRoutePage,
-  PromptsRoutePage,
   RegisterRoutePage,
-  SkillsRoutePage,
-  ToolsRoutePage,
+  OrganizationSettingsRoutePage,
   WorkspaceSettingsRoutePage,
   MockDebugRoutePage,
 } from './lazy-pages'
@@ -49,70 +39,10 @@ const dashboardIndexRoute = createRoute({
   component: DashboardRoutePage,
 })
 
-const agentsRoute = createRoute({
-  getParentRoute: () => dashboardRoute,
-  path: '/agents',
-  component: AgentsRoutePage,
-})
-
-const promptsRoute = createRoute({
-  getParentRoute: () => dashboardRoute,
-  path: '/prompts',
-  component: PromptsRoutePage,
-})
-
-const toolsRoute = createRoute({
-  getParentRoute: () => dashboardRoute,
-  path: '/tools',
-  component: ToolsRoutePage,
-})
-
-const skillsRoute = createRoute({
-  getParentRoute: () => dashboardRoute,
-  path: '/skills',
-  component: SkillsRoutePage,
-})
-
-const knowledgeBasesRoute = createRoute({
-  getParentRoute: () => dashboardRoute,
-  path: '/knowledge-bases',
-  component: KnowledgeBasesRoutePage,
-})
-
-const ocrRoute = createRoute({
-  getParentRoute: () => dashboardRoute,
-  path: '/ocr',
-  component: OcrRoutePage,
-})
-
-const mcpServersRoute = createRoute({
-  getParentRoute: () => dashboardRoute,
-  path: '/mcp-servers',
-  component: McpServersRoutePage,
-})
-
-const channelsRoute = createRoute({
-  getParentRoute: () => dashboardRoute,
-  path: '/channels',
-  component: ChannelsRoutePage,
-})
-
 const aiChatRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: '/ai-chat',
   component: AiChatRoutePage,
-})
-
-const contactsRoute = createRoute({
-  getParentRoute: () => dashboardRoute,
-  path: '/contacts',
-  component: ContactsRoutePage,
-})
-
-const auditLogsRoute = createRoute({
-  getParentRoute: () => dashboardRoute,
-  path: '/audit-logs',
-  component: AuditLogsRoutePage,
 })
 
 const workspaceSettingsRoute = createRoute({
@@ -147,17 +77,7 @@ const routeTree = rootRoute.addChildren([
   registerRoute,
   dashboardRoute.addChildren([
     dashboardIndexRoute,
-    agentsRoute,
-    promptsRoute,
-    toolsRoute,
-    skillsRoute,
-    knowledgeBasesRoute,
-    ocrRoute,
-    mcpServersRoute,
-    channelsRoute,
     aiChatRoute,
-    contactsRoute,
-    auditLogsRoute,
     workspaceSettingsRoute,
     organizationSettingsRoute,
     mockDebugRoute,
