@@ -8,12 +8,14 @@ from sqlalchemy import pool, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from alembic import context
-
-# The Postgres schema this service owns (ADR-0002). Both the object DDL and
-# Alembic's own version table live here, isolating this service's migration
+# Importing models registers every mapped table on Base.metadata, which is what
+# autogenerate diffs the live DB against. SCHEMA is the owned `agent` schema
+# (single source of truth in agent.memory.base): both the object DDL and
+# Alembic's own version table live there, isolating this service's migration
 # history from siblings in the shared database.
-SCHEMA = "agent"
+from agent.memory import models  # noqa: F401  (imported for table registration)
+from agent.memory.base import SCHEMA, Base
+from alembic import context
 
 # Local-dev fallback; MUST match service/core/config.py's AGENT_DATABASE_URL
 # default. Deployed environments set a real AGENT_DATABASE_URL (Secret Manager).
@@ -21,7 +23,7 @@ _LOCAL_DEFAULT_URL = (
     "postgresql+asyncpg://chatbots:chatbots@localhost:5432/chatbots_platform"
 )
 
-# this is the Alembic Config object, which provides access to the .ini values.
+# the Alembic Config object provides access to the .ini values.
 config = context.config
 
 if config.config_file_name is not None:
@@ -39,12 +41,6 @@ config.set_main_option(
     os.environ.get("AGENT_DATABASE_URL", _LOCAL_DEFAULT_URL),
 )
 
-# Importing models registers every mapped table on Base.metadata, which is what
-# autogenerate diffs the live DB against.
-from agent.memory import models  # noqa: E402,F401
-from agent.memory.base import SCHEMA as OWNED_SCHEMA
-from agent.memory.base import Base
-
 target_metadata = Base.metadata
 
 
@@ -57,7 +53,7 @@ def include_name(
     shared; without this, autogenerate would compare `public` (and any sibling
     service's objects) against our empty metadata and propose to DROP them."""
     if type_ == "schema":
-        return name == OWNED_SCHEMA
+        return name == SCHEMA
     return True
 
 
