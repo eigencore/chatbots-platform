@@ -64,8 +64,6 @@ branch = true
 omit = [
     "src/service/main.py",
     "*/__init__.py",
-    # agent/memory/db.py: scaffold from PR #9, tests arrive with the repo layer (PR #next).
-    "src/agent/memory/db.py",
 ]
 
 [tool.coverage.report]

@@ -35,6 +35,27 @@ jobs:
   agent-test:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: agent-service } }
+    # The memory/session tests run the real Alembic migrations against a real
+    # Postgres — the generated tsvector columns, CHECK guards and FK cascades
+    # are database behaviour that no mock can prove. Same image as
+    # docker-compose so local and CI agree.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_DB: chatbots_platform
+          POSTGRES_USER: chatbots
+          POSTGRES_PASSWORD: chatbots
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U chatbots -d chatbots_platform"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # The suite creates and migrates its own database on this server.
+      AGENT_TEST_DATABASE_URL: postgresql+asyncpg://chatbots:chatbots@localhost:5432/chatbots_platform_test
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-agent
