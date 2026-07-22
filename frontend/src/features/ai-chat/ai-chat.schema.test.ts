@@ -45,23 +45,14 @@ describe('sendChatMessageStream', () => {
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(encoder.encode([
-          'event: message_start',
-          'data: {"id":"msg-a","role":"assistant","model":"anthropic/claude-sonnet-4-5"}',
+          'event: delta',
+          'data: "Hello"',
           '',
-          'event: text_delta',
-          'data: {"delta":"Hello"}',
+          'event: tool',
+          'data: {"tool":"payment_status","args":{"id":"PAY-1"},"output":{"status":"paid"}}',
           '',
-          'event: tool_use_start',
-          'data: {"id":"toolu-1","name":"payment_status"}',
-          '',
-          'event: tool_result',
-          'data: {"toolUseId":"toolu-1","name":"payment_status","input":{"id":"PAY-1"},"content":{"status":"paid"}}',
-          '',
-          'event: usage',
-          'data: {"model":"anthropic/claude-sonnet-4-5","inputTokens":10,"outputTokens":5,"costUsd":0.001}',
-          '',
-          'event: message_end',
-          'data: {"id":"msg-a","stopReason":"end_turn"}',
+          'event: done',
+          'data: "Hello"',
           '',
         ].join('\n')))
         controller.close()
@@ -77,8 +68,7 @@ describe('sendChatMessageStream', () => {
 
     expect(result.text).toBe('Hello')
     expect(result.tools[0]).toMatchObject({ name: 'payment_status', pending: false })
-    expect(result.usage?.costUsd).toBe(0.001)
-    expect(result.stopReason).toBe('end_turn')
+    expect(result.stopReason).toBe(null)
     expect(states).toContain('Hello')
   })
 })

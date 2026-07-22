@@ -66,6 +66,8 @@ describe('apiRequest', () => {
       'fetch',
       vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 })),
     )
+    // Auth bypass (VITE_AUTH_MODE=mock) skips the redirect — disable it for this test.
+    vi.stubEnv('VITE_AUTH_MODE', 'jwt')
     const assign = vi.fn()
     Object.defineProperty(window, 'location', {
       configurable: true,
