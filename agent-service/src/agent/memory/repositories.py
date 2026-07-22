@@ -127,8 +127,26 @@ class FactRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._db = session
 
-    async def add(self, subject: str, content: str, source: str = "user") -> Fact:
-        fact = Fact(subject=subject, content=content, source=source)
+    async def add(
+        self,
+        subject: str,
+        content: str,
+        source: str = "user",
+        embedding: list[float] | None = None,
+        embedding_model: str | None = None,
+    ) -> Fact:
+        """Store a fact, optionally with its embedding (ADR-0003).
+
+        ``embedding`` is left NULL when embedding is unavailable — the fact is
+        still written and stays findable by full text.
+        """
+        fact = Fact(
+            subject=subject,
+            content=content,
+            source=source,
+            embedding=embedding,
+            embedding_model=embedding_model if embedding is not None else None,
+        )
         self._db.add(fact)
         await self._db.flush()
         return fact
@@ -155,6 +173,23 @@ class FactRepository:
             select(Fact)
             .where(Fact.content_tsv.op("@@")(tsquery))
             .order_by(rank.desc(), Fact.created_at.desc())
+            .limit(limit)
+        )
+        return list(result.scalars().all())
+
+    async def search_semantic(
+        self, embedding: list[float], limit: int = 20
+    ) -> list[Fact]:
+        """Nearest facts by meaning — cosine distance over the HNSW index.
+
+        Ranking happens entirely in Postgres (``<=>``); the stored vectors are
+        never loaded into Python. Rows without an embedding are excluded rather
+        than sorted last: a NULL distance would otherwise pollute the ordering.
+        """
+        result = await self._db.execute(
+            select(Fact)
+            .where(Fact.embedding.is_not(None))
+            .order_by(Fact.embedding.cosine_distance(embedding))
             .limit(limit)
         )
         return list(result.scalars().all())
