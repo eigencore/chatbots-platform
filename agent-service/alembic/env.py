@@ -39,8 +39,26 @@ config.set_main_option(
     os.environ.get("AGENT_DATABASE_URL", _LOCAL_DEFAULT_URL),
 )
 
-# Models land in PR3; until then there is nothing to autogenerate against.
-target_metadata = None
+# Importing models registers every mapped table on Base.metadata, which is what
+# autogenerate diffs the live DB against.
+from agent.memory import models  # noqa: E402,F401
+from agent.memory.base import SCHEMA as OWNED_SCHEMA
+from agent.memory.base import Base
+
+target_metadata = Base.metadata
+
+
+def include_name(
+    name: str | None,
+    type_: str,
+    parent_names: dict[str, str | None],
+) -> bool:
+    """Restrict autogenerate to the schema this service owns. The database is
+    shared; without this, autogenerate would compare `public` (and any sibling
+    service's objects) against our empty metadata and propose to DROP them."""
+    if type_ == "schema":
+        return name == OWNED_SCHEMA
+    return True
 
 
 def run_migrations_offline() -> None:
@@ -50,6 +68,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         version_table_schema=SCHEMA,
         include_schemas=True,
+        include_name=include_name,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )
@@ -69,6 +88,7 @@ def do_run_migrations(connection: Connection) -> None:
         target_metadata=target_metadata,
         version_table_schema=SCHEMA,
         include_schemas=True,
+        include_name=include_name,
     )
     with context.begin_transaction():
         context.run_migrations()
