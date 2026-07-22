@@ -10,14 +10,16 @@ from __future__ import annotations
 
 from sqlalchemy import CheckConstraint, Column, Table
 
-from agent.memory import models  # noqa: F401  (registers tables on Base.metadata)
 from agent.memory.base import Base
+from agent.memory.models import ChatMessage, ChatSession, Episode, Fact
 
-_TABLES = Base.metadata.tables
+# Importing the models both registers their tables on Base.metadata and gives
+# the tests a concrete handle on each mapped class.
+_MODELS = (ChatSession, ChatMessage, Fact, Episode)
 
 
 def _table(name: str) -> Table:
-    return _TABLES[f"agent.{name}"]
+    return Base.metadata.tables[f"agent.{name}"]
 
 
 def _assert_generated_gin(table_name: str, col_name: str, index_name: str) -> None:
@@ -32,14 +34,14 @@ def _assert_generated_gin(table_name: str, col_name: str, index_name: str) -> No
 
 
 def test_expected_tables_registered_under_agent_schema() -> None:
-    assert set(_TABLES) == {
-        "agent.chat_sessions",
-        "agent.chat_messages",
-        "agent.facts",
-        "agent.episodes",
+    assert {model.__tablename__ for model in _MODELS} == {
+        "chat_sessions",
+        "chat_messages",
+        "facts",
+        "episodes",
     }
-    for table in _TABLES.values():
-        assert table.schema == "agent"
+    for model in _MODELS:
+        assert _table(model.__tablename__).schema == "agent"
 
 
 def test_facts_tsvector_is_generated_stored_with_gin_index() -> None:
@@ -61,6 +63,5 @@ def test_chat_message_guards_role_and_cascades_from_session() -> None:
 
 
 def test_fact_guards_source() -> None:
-    table = _table("facts")
-    checks = [c for c in table.constraints if isinstance(c, CheckConstraint)]
+    checks = [c for c in _table("facts").constraints if isinstance(c, CheckConstraint)]
     assert any("source" in str(c.sqltext) for c in checks)

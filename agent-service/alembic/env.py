@@ -8,13 +8,14 @@ from sqlalchemy import pool, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-# Importing models registers every mapped table on Base.metadata, which is what
-# autogenerate diffs the live DB against. SCHEMA is the owned `agent` schema
-# (single source of truth in agent.memory.base): both the object DDL and
-# Alembic's own version table live there, isolating this service's migration
-# history from siblings in the shared database.
-from agent.memory import models  # noqa: F401  (imported for table registration)
-from agent.memory.base import SCHEMA, Base
+# Importing `models` registers every mapped table on its metadata, which is what
+# autogenerate diffs the live DB against (we read it back as models.Base.metadata
+# below). SCHEMA is the owned `agent` schema (single source of truth in
+# agent.memory.base): both the object DDL and Alembic's own version table live
+# there, isolating this service's migration history from siblings in the shared
+# database.
+from agent.memory import models
+from agent.memory.base import SCHEMA
 from alembic import context
 
 # Local-dev fallback; MUST match service/core/config.py's AGENT_DATABASE_URL
@@ -41,7 +42,7 @@ config.set_main_option(
     os.environ.get("AGENT_DATABASE_URL", _LOCAL_DEFAULT_URL),
 )
 
-target_metadata = Base.metadata
+target_metadata = models.Base.metadata
 
 
 def include_name(
