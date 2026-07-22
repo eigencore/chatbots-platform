@@ -62,6 +62,15 @@ def test_chat_message_guards_role_and_cascades_from_session() -> None:
     assert fk.ondelete == "CASCADE"
 
 
+def test_chat_messages_order_by_a_generated_sequence() -> None:
+    """Conversation order must not depend on the clock: `created_at` is the
+    transaction timestamp, identical for messages written together."""
+    seq = _table("chat_messages").c["seq"]
+    assert isinstance(seq, Column)
+    assert seq.identity is not None
+    assert seq.nullable is False
+
+
 def test_fact_guards_source() -> None:
     checks = [c for c in _table("facts").constraints if isinstance(c, CheckConstraint)]
     assert any("source" in str(c.sqltext) for c in checks)

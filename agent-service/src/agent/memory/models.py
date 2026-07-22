@@ -19,10 +19,12 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Computed,
     DateTime,
     ForeignKey,
+    Identity,
     Index,
     String,
     Text,
@@ -64,10 +66,15 @@ class ChatMessage(Base):
     __tablename__ = "chat_messages"
     __table_args__ = (
         CheckConstraint("role IN ('user', 'assistant')", name="role_valid"),
-        Index("ix_chat_messages_session_created", "session_id", "created_at"),
+        Index("ix_chat_messages_session_seq", "session_id", "seq"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    # Insertion order, guaranteed. `created_at` cannot order a conversation:
+    # now() is the *transaction* timestamp, so messages written in one
+    # transaction share it and the tiebreak would fall to a random UUID. A
+    # sequence gives a total, monotonic order independent of the clock.
+    seq: Mapped[int] = mapped_column(BigInteger, Identity(), nullable=False)
     session_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("chat_sessions.id", ondelete="CASCADE"), nullable=False
     )
