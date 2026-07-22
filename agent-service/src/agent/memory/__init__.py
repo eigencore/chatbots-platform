@@ -1,4 +1,153 @@
-"""Durable memory for the agent (semantic facts, episodes) and sessions,
-backed by PostgreSQL. Provider- and transport-neutral: nothing here imports
-`service` (CLAUDE.md §4). See ADR-0002 for the storage decision.
+"""Memory facade — the pillars behind one small interface (mirrors Waku).
+
+    procedural  SKILL.md files       how to act        (later — agent/skills, §9)
+    semantic    facts table (FTS)    what is durably true
+    episodic    episodes table       what happened, when
+
+Plus the agents that manage them:
+    retrieval_gate   decides IF a turn needs memory   (hero moment #1)
+    consolidation    distils chats into facts         (later — not yet ported)
+
+Provider- and transport-neutral by construction (CLAUDE.md §4): nothing here
+imports ``service``, and the facade never reads the service ``Settings`` object.
+Its tuning is injected as a small :class:`MemoryConfig`, the same way the
+transport injects a ``DatabaseConfig`` — the brain depends on the abstraction,
+not the concretion. See ADR-0002 (storage) and ADR-0003 (pgvector, pending).
+
+Connection discipline (CLAUDE.md §3): the facade holds a :class:`Database`, not
+a live session. The one method that mixes an LLM call with the store —
+``gated_retrieve`` — runs the gate first (no DB), and only *then* opens a short
+session for the search. The LLM call and the DB session never overlap.
 """
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from anthropic import AsyncAnthropic
+
+from agent.memory.db import Database
+from agent.memory.embeddings import Embedder
+from agent.memory.episodic.store import PostgresEpisodeStore
+from agent.memory.repositories import SessionRepository
+from agent.memory.retrieval_gate import should_retrieve
+from agent.memory.semantic.store import PostgresFactStore
+
+# A lightweight progress hook: (event_name, payload). Used to surface the gate's
+# decision (and later consolidation) to a trace/dashboard without coupling the
+# brain to any observability backend.
+NotifyFn = Callable[[str, dict[str, Any]], None]
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryConfig:
+    """Tuning knobs for the memory facade, injected by the transport.
+
+    ``fast_model`` is the cheap model that answers the retrieval gate's single
+    yes/no question (CLAUDE.md maps this to ``ANTHROPIC_FAST_MODEL``).
+    """
+
+    fast_model: str
+    retrieval_top_k: int = 4
+    episode_top_k: int = 3
+
+
+class Memory:
+    def __init__(
+        self,
+        db: Database,
+        client: AsyncAnthropic,
+        config: MemoryConfig,
+        embedder: Embedder | None = None,
+    ) -> None:
+        self._db = db
+        self._client = client
+        self._config = config
+        # With no embedder, semantic memory degrades to full-text search — the
+        # service still runs, just without paraphrase matching (ADR-0003 §7).
+        self.facts = PostgresFactStore(db, embedder)
+        self.episodes = PostgresEpisodeStore(db)
+
+    # ---- retrieval (gated — see retrieval_gate.py for why) -----------------
+    async def gated_retrieve(self, message: str, notify: NotifyFn | None = None) -> str:
+        """Fetch relevant memory for a turn — but only if the gate says to.
+
+        The gate is one cheap LLM call and touches no DB; the search that
+        follows opens a short session and closes it. They run in sequence, never
+        overlapping, so no connection is ever held across the LLM call.
+        """
+        retrieve, query, reason = await should_retrieve(
+            self._client, self._config.fast_model, message
+        )
+        if notify:
+            notify(
+                "gate",
+                {"decision": "retrieve" if retrieve else "skip", "reason": reason},
+            )
+        if not retrieve:
+            return ""
+        found = await self.facts.search(query, self._config.retrieval_top_k)
+        found += await self.episodes.search(query, self._config.episode_top_k)
+        return "\n".join(found)
+
+    # ---- procedural --------------------------------------------------------
+    def matching_skills(self, message: str) -> str:
+        """Procedural memory (SKILL.md policies). Not built yet — ``agent/skills``
+        is a later phase (CLAUDE.md §9). Returns nothing so the facade surface
+        already matches Waku's; wire it up when ``procedural/`` lands.
+        """
+        return ""
+
+    # ---- sessions & chat log ----------------------------------------------
+    # In Waku these live on the facade (they are the raw log consolidation reads
+    # from, not a memory pillar). Adapted to our first-class UUID sessions
+    # (agent/memory/models.py) — sessions are created explicitly, not implied.
+    async def log_chat(
+        self,
+        session_id: uuid.UUID,
+        user_message: str,
+        reply: str,
+        meta: dict[str, Any] | None = None,
+    ) -> None:
+        """Append one full turn (user + assistant) in a single short transaction.
+
+        Per-turn telemetry (gate decision, latency, tools) rides on the
+        assistant row's ``meta`` so a reopened thread can rebuild the turn.
+        """
+        async with self._db.session() as session:
+            repo = SessionRepository(session)
+            await repo.append_message(session_id, "user", user_message)
+            await repo.append_message(session_id, "assistant", reply, meta=meta)
+
+    async def session_history(self, session_id: uuid.UUID) -> list[tuple[str, str]]:
+        """The (user, assistant) exchanges of a past session, in order — used to
+        reload working memory when switching back to a conversation."""
+        async with self._db.session() as session:
+            messages = await SessionRepository(session).list_messages(session_id)
+            pairs: list[tuple[str, str]] = []
+            pending: str | None = None
+            for message in messages:
+                if message.role == "user":
+                    pending = message.content
+                elif pending is not None:
+                    pairs.append((pending, message.content))
+                    pending = None
+            return pairs
+
+    async def list_sessions(self, limit: int = 50) -> list[dict[str, object]]:
+        """One row per conversation, most recently active first — the order a
+        chat sidebar wants."""
+        async with self._db.session() as session:
+            sessions = await SessionRepository(session).list_sessions(limit)
+            return [
+                {
+                    "id": s.id,
+                    "title": s.title,
+                    "created_at": s.created_at,
+                    "last_activity_at": s.last_activity_at,
+                }
+                for s in sessions
+            ]
