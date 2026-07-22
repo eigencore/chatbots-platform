@@ -40,7 +40,7 @@ describe('AI chat schemas', () => {
 })
 
 describe('sendChatMessageStream', () => {
-  it('parses documented SSE events into streaming state', async () => {
+  it('parses agent-service SSE events (delta/tool/done) into streaming state', async () => {
     const encoder = new TextEncoder()
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -68,7 +68,7 @@ describe('sendChatMessageStream', () => {
 
     expect(result.text).toBe('Hello')
     expect(result.tools[0]).toMatchObject({ name: 'payment_status', pending: false })
-    expect(result.stopReason).toBe(null)
+    expect(result.stopReason).toBe('end_turn')
     expect(states).toContain('Hello')
   })
 })

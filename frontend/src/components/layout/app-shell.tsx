@@ -137,10 +137,7 @@ type SidebarProps = {
 function Sidebar({ className = 'hidden lg:block', collapsed = false, currentOrg, currentWorkspace, isAdmin, onNavigate, userEmail, userName }: SidebarProps) {
   const [accountOpen, setAccountOpen] = useState(false)
   const accountMenuRef = useRef<HTMLDivElement>(null)
-  const navItems = navGroups.map((group) => ({
-    ...group,
-    items: group.items.filter((item) => isAdmin || item.path !== 'channels'),
-  })).filter((group) => group.items.length > 0)
+  const navItems = navGroups
 
   useEffect(() => {
     if (!accountOpen) return

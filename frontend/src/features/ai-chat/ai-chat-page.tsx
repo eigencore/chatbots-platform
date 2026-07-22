@@ -14,7 +14,7 @@ import { Skeleton } from '../../components/ui/skeleton'
 import { Textarea } from '../../components/ui/textarea'
 import { getWorkspaceId } from '../../lib/api-client'
 import { useAgents } from './ai-chat.api'
-import type { Agent } from '../agents/agent.schema'
+import type { Agent } from './ai-chat.schema'
 import type { ChatMessage, Conversation, ConversationStatus } from './ai-chat.schema'
 import { collectToolActivity, formatTurnDuration, groupChatTurns, type ChatTurn, type ToolActivity } from './ai-chat-view'
 import {

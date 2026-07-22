@@ -48,3 +48,13 @@ export type Conversation = z.infer<typeof ConversationSchema>
 export type ConversationStatus = z.infer<typeof ConversationStatusSchema>
 export type MessagePart = z.infer<typeof MessagePartSchema>
 export type StreamUsage = z.infer<typeof StreamUsageSchema>
+
+/** Minimal agent identity shown in the chat UI's agent selector. */
+export type Agent = {
+  color: string
+  description: string
+  icon: string
+  id: string
+  model: string
+  name: string
+}
