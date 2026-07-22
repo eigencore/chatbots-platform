@@ -17,6 +17,7 @@ dist/
 
 # Coverage
 .coverage
+coverage.xml
 htmlcov/
 
 # Note: .env is already git-ignored by the repo-root .gitignore; uv.lock is

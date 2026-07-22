@@ -1,44 +1,80 @@
-# Local mirror of the agent-service CI gate (ci-agent-service.yml).
-# Fast checks (ruff + mypy) block the commit; tests block the push.
+# Local mirror of CI. Fast checks (lint + type) block the commit;
+# full verify (incl. tests + coverage) blocks the push.
+#
+# CI is the source of truth — hooks can be skipped with --no-verify,
+# but CI cannot be skipped. Branch protection enforces that.
 #
 # One-time setup (from the repo root):
-#   uv run --project agent-service pre-commit install
-# It wires both hook types via default_install_hook_types below.
-#
-# Scoped to ^agent-service/ so other parts of the monorepo don't trigger it.
+#   pre-commit install  (wires both pre-commit and pre-push via default_install_hook_types)
 default_install_hook_types: [pre-commit, pre-push]
 
 repos:
+  # --- Higiene general (all files) ---
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: ['--maxkb=500']
+      - id: detect-private-key
+      - id: no-commit-to-main
+      - id: debug-statements
+
+  # --- agent-service: ruff on commit, full verify on push ---
   - repo: local
     hooks:
-      - id: ruff-check
-        name: ruff (lint)
+      - id: agent-ruff-check
+        name: agent-service ruff (lint)
         entry: bash -c 'cd agent-service && uv run ruff check src tests'
         language: system
         files: ^agent-service/
         pass_filenames: false
         stages: [pre-commit]
 
-      - id: ruff-format
-        name: ruff (format check)
+      - id: agent-ruff-format
+        name: agent-service ruff (format check)
         entry: bash -c 'cd agent-service && uv run ruff format --check src tests'
         language: system
         files: ^agent-service/
         pass_filenames: false
         stages: [pre-commit]
 
-      - id: mypy
-        name: mypy (strict)
-        entry: bash -c 'cd agent-service && uv run mypy src tests'
+      - id: agent-verify
+        name: agent-service full verify (lock, lint, types, test+cov)
+        entry: bash -c 'cd agent-service && bash scripts/verify.sh'
         language: system
         files: ^agent-service/
         pass_filenames: false
+        stages: [pre-push]
+
+  # --- frontend: oxlint + tsc on commit, full verify on push ---
+  - repo: local
+    hooks:
+      - id: frontend-lint
+        name: frontend oxlint
+        entry: bash -c 'cd frontend && bunx oxlint'
+        language: system
+        files: ^frontend/.*\.(ts|tsx|js|jsx)$
+        pass_filenames: false
         stages: [pre-commit]
 
-      - id: pytest
-        name: pytest
-        entry: bash -c 'cd agent-service && uv run pytest -q'
+      - id: frontend-typecheck
+        name: frontend tsc
+        entry: bash -c 'cd frontend && bunx tsc --noEmit'
         language: system
-        files: ^agent-service/
+        files: ^frontend/.*\.(ts|tsx)$
+        pass_filenames: false
+        stages: [pre-commit]
+
+      - id: frontend-verify
+        name: frontend full verify (lint, types, test+cov, build)
+        entry: bash -c 'cd frontend && bash scripts/verify.sh'
+        language: system
+        files: ^frontend/
         pass_filenames: false
         stages: [pre-push]
