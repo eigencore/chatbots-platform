@@ -39,6 +39,7 @@ def load_soul() -> str:
     # Add logic to load soul from a configurable source or path
     return DEFAULT_SOUL
 
+
 class Session:
     """Holds one conversation: the chat history
     plus the recipe for the system prompt. One Session
@@ -48,24 +49,25 @@ class Session:
         self.session_id = session_id
         self.memory = memory
 
-    def build_system(self, 
-                     user_message: str,
-                     notify=None,
-                     ) -> str:
+    def build_system(
+        self,
+        user_message: str,
+        notify=None,
+    ) -> str:
 
         # The agent runs on your laptop, so it should know the server's clock.
         # TODO: Make this time-zone configurable with an env var.
 
         now = datetime.now().astimezone()
 
-        parts = [load_soul(),
-                 f"\n Righ now it is {now:%A,%Y-%m-%d %H:%M} ({now:%Z}, UTC {now:%z}).",
-                 # Add more info if needed
-                 ]
+        parts = [
+            load_soul(),
+            f"\n Righ now it is {now:%A,%Y-%m-%d %H:%M} ({now:%Z}, UTC {now:%z}).",
+            # Add more info if needed
+        ]
 
         if self.memory is not None:
             # TODO: Implement memory
             ...
 
-
-
+        return "\n".join(parts)
