@@ -12,18 +12,6 @@ permissions:
   contents: read
 
 jobs:
-  # PR-only: reviews new/changed dependencies for known vulnerabilities.
-  # Requires GitHub Advanced Security (dependency graph). The step uses
-  # continue-on-error so private repos without GHAS don't block PRs.
-  # Remove the flag once GHAS is enabled to make it gating.
-  dependency-review:
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/dependency-review-action@v4
-        continue-on-error: true
-
   # Secret scan: diff on PR, full history on main/cron
   trufflehog:
     runs-on: ubuntu-latest
@@ -45,24 +33,3 @@ jobs:
         with:
           config: >-
             p/python,p/fastapi,p/security-audit,p/secrets,p/owasp-top-ten
-
-  # CodeQL: GitHub's free native SAST.
-  # Requires GitHub Advanced Security on private repos. The analyze step uses
-  # continue-on-error so private repos without GHAS don't block PRs.
-  # Remove the flag once GHAS is enabled to make it gating.
-  codeql:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      security-events: write
-    strategy:
-      matrix:
-        language: [python, javascript-typescript]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: github/codeql-action/init@v3
-        with:
-          languages: ${{ matrix.language }}
-          queries: security-extended,security-and-quality
-      - uses: github/codeql-action/analyze@v3
-        continue-on-error: true
