@@ -30,7 +30,7 @@ async def test_session_rolls_back_when_the_body_raises(database: Database) -> No
     with pytest.raises(Boom):
         async with database.session() as session:
             await FactRepository(session).add("alex", "no debe persistir")
-            raise Boom
+            raise Boom()
 
     async with database.session() as session:
         remaining = await session.scalar(sa.text("SELECT count(*) FROM agent.facts"))
