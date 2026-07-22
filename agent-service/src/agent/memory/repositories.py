@@ -21,7 +21,7 @@ import uuid
 from datetime import datetime
 from typing import Any, cast
 
-from sqlalchemy import func, select, update
+from sqlalchemy import CursorResult, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.memory.models import ChatMessage, ChatSession, Episode, Fact
@@ -116,7 +116,9 @@ class SessionRepository:
             .values(consolidated=True)
         )
         # DML always yields a CursorResult; only that subtype exposes rowcount.
-        return cast("CursorResult[Any]", result).rowcount
+        # Spelled without quotes so the imported names are real references —
+        # a quoted cast target reads as an unused import to static analysis.
+        return cast(CursorResult[Any], result).rowcount
 
 
 class FactRepository:
