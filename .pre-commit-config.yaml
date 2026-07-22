@@ -22,7 +22,9 @@ repos:
       - id: check-added-large-files
         args: ['--maxkb=500']
       - id: detect-private-key
-      - id: no-commit-to-main
+      # Protects main/master by default. The id is `no-commit-to-branch`;
+      # `no-commit-to-main` does not exist and broke the hook install outright.
+      - id: no-commit-to-branch
       - id: debug-statements
 
   # --- agent-service: ruff on commit, full verify on push ---
