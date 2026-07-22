@@ -8,12 +8,15 @@ from sqlalchemy import pool, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+# Importing `models` registers every mapped table on its metadata, which is what
+# autogenerate diffs the live DB against (we read it back as models.Base.metadata
+# below). SCHEMA is the owned `agent` schema (single source of truth in
+# agent.memory.base): both the object DDL and Alembic's own version table live
+# there, isolating this service's migration history from siblings in the shared
+# database.
+from agent.memory import models
+from agent.memory.base import SCHEMA
 from alembic import context
-
-# The Postgres schema this service owns (ADR-0002). Both the object DDL and
-# Alembic's own version table live here, isolating this service's migration
-# history from siblings in the shared database.
-SCHEMA = "agent"
 
 # Local-dev fallback; MUST match service/core/config.py's AGENT_DATABASE_URL
 # default. Deployed environments set a real AGENT_DATABASE_URL (Secret Manager).
@@ -21,7 +24,7 @@ _LOCAL_DEFAULT_URL = (
     "postgresql+asyncpg://chatbots:chatbots@localhost:5432/chatbots_platform"
 )
 
-# this is the Alembic Config object, which provides access to the .ini values.
+# the Alembic Config object provides access to the .ini values.
 config = context.config
 
 if config.config_file_name is not None:
@@ -39,8 +42,20 @@ config.set_main_option(
     os.environ.get("AGENT_DATABASE_URL", _LOCAL_DEFAULT_URL),
 )
 
-# Models land in PR3; until then there is nothing to autogenerate against.
-target_metadata = None
+target_metadata = models.Base.metadata
+
+
+def include_name(
+    name: str | None,
+    type_: str,
+    parent_names: dict[str, str | None],
+) -> bool:
+    """Restrict autogenerate to the schema this service owns. The database is
+    shared; without this, autogenerate would compare `public` (and any sibling
+    service's objects) against our empty metadata and propose to DROP them."""
+    if type_ == "schema":
+        return name == SCHEMA
+    return True
 
 
 def run_migrations_offline() -> None:
@@ -50,6 +65,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         version_table_schema=SCHEMA,
         include_schemas=True,
+        include_name=include_name,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )
@@ -69,6 +85,7 @@ def do_run_migrations(connection: Connection) -> None:
         target_metadata=target_metadata,
         version_table_schema=SCHEMA,
         include_schemas=True,
+        include_name=include_name,
     )
     with context.begin_transaction():
         context.run_migrations()
