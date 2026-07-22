@@ -1,13 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { ApiError, getWorkspaceId } from '../../lib/api-client'
-import type { Agent } from '../agents/agent.schema'
+import type { Agent } from './ai-chat.schema'
 import {
   ChatMessageSchema,
   ConversationSchema,
   type ChatMessage,
   type Conversation,
   type ConversationStatus,
+  type StreamUsage,
 } from './ai-chat.schema'
 
 export type ChatFilters = {
@@ -40,7 +41,7 @@ export type StreamingChatState = {
   stopReason: string | null
   text: string
   tools: StreamingToolCall[]
-  usage: null
+  usage: StreamUsage | null
 }
 
 export type StreamHandlers = {
@@ -281,7 +282,7 @@ function applySseFrame(state: StreamingChatState, frame: string): StreamingChatS
     }
     case 'done':
       // data is the full reply string — already accumulated via deltas.
-      return state
+      return { ...state, stopReason: 'end_turn' }
     case 'error':
       throw new Error(typeof payload === 'string' ? payload : 'Stream error')
     default:
@@ -345,27 +346,10 @@ export function useDeleteChatConversation() {
 const LOCAL_AGENT: Agent = {
   color: 'var(--accent)',
   description: 'Local agent backed by the agent-service loop',
-  enableKbPreretrieval: false,
   icon: 'bot',
   id: 'agent-local',
-  kbIds: [],
-  maxSteps: 10,
-  mcpServerIds: [],
   model: 'claude-sonnet-5',
   name: 'Agent (local)',
-  promptName: 'default',
-  promptVersion: null,
-  routingMode: 'tool_use',
-  skillIds: [],
-  soulEnabled: false,
-  soulModel: null,
-  soulPromptName: null,
-  soulPromptVersion: null,
-  soulTemperature: null,
-  subagentIds: [],
-  temperature: null,
-  toolIds: [],
-  updatedAt: new Date().toISOString(),
 }
 
 export function useAgents(_filters: { query: string }) {

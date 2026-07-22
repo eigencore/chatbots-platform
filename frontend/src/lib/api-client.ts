@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
-const DEFAULT_API_BASE_URL = 'http://localhost:18080'
+// agent-service (FastAPI) is the default backend; the old Go port 18080 is gone
+const DEFAULT_API_BASE_URL = 'http://localhost:8000'
 const DEFAULT_WORKSPACE_ID = 'default'
 const DEFAULT_ORG_SLUG = 'eigencore'
 const DEFAULT_ACTOR_ID = 'local-dev'
@@ -9,7 +10,7 @@ let activeWorkspaceId: string | null = null
 
 const ErrorResponseSchema = z.object({ error: z.string() })
 
-export type ApiErrorKind = 'network' | 'client' | 'server' | 'database-unavailable' | 'parse'
+export type ApiErrorKind = 'network' | 'client' | 'server' | 'parse'
 
 export class ApiError extends Error {
   readonly kind: ApiErrorKind
@@ -56,10 +57,6 @@ export function getActorHeaders(): Record<string, string> {
     'X-Actor-Email': import.meta.env.VITE_ACTOR_EMAIL ?? DEFAULT_ACTOR_EMAIL,
     'X-Actor-ID': import.meta.env.VITE_ACTOR_ID ?? DEFAULT_ACTOR_ID,
   }
-}
-
-export function isDatabaseUnavailableError(error: unknown): boolean {
-  return error instanceof ApiError && error.kind === 'database-unavailable'
 }
 
 /** When auth mode is mock, never redirect to login on 401s. */
@@ -136,10 +133,6 @@ function buildApiError(status: number, payload: unknown): ApiError {
   const message = ErrorResponseSchema.safeParse(payload).success
     ? ErrorResponseSchema.parse(payload).error
     : `Request failed with ${status}`
-
-  if (status === 503 && message === 'DATABASE_URL is not configured') {
-    return new ApiError(message, 'database-unavailable', status)
-  }
 
   if (status >= 400 && status < 500) {
     return new ApiError(message, 'client', status)
