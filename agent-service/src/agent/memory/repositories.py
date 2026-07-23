@@ -60,15 +60,21 @@ class SessionRepository:
         session_id: uuid.UUID,
         role: str,
         content: str,
+        source: str | None = None,
         meta: dict[str, object] | None = None,
     ) -> ChatMessage:
         """Append one turn and bump the session's activity clock.
 
         ``role`` is guarded by a CHECK constraint in the schema — an invalid
-        value raises rather than silently landing in the log.
+        value raises rather than silently landing in the log. ``source`` is the
+        input channel (whatsapp/webchat/api); NULL when the caller doesn't know.
         """
         message = ChatMessage(
-            session_id=session_id, role=role, content=content, meta=meta
+            session_id=session_id,
+            role=role,
+            content=content,
+            source=source,
+            meta=meta,
         )
         self._db.add(message)
         await self._db.execute(

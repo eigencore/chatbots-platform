@@ -49,6 +49,22 @@ async def test_message_meta_round_trips_as_jsonb(db_session: AsyncSession) -> No
     assert stored.meta == meta
 
 
+async def test_message_source_persists_and_defaults_to_null(
+    db_session: AsyncSession,
+) -> None:
+    """The input channel (Waku's chat_log.source) is stored when given and left
+    NULL when the caller doesn't know it."""
+    repo = SessionRepository(db_session)
+    chat = await repo.create_session()
+
+    await repo.append_message(chat.id, "user", "hola", source="whatsapp")
+    await repo.append_message(chat.id, "assistant", "listo")
+
+    stored = await repo.list_messages(chat.id)
+    assert stored[0].source == "whatsapp"
+    assert stored[1].source is None
+
+
 async def test_append_message_bumps_session_activity(
     db_session: AsyncSession,
 ) -> None:

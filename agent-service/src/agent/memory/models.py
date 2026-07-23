@@ -87,6 +87,10 @@ class ChatMessage(Base):
     )
     role: Mapped[str] = mapped_column(String(16), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    # Which channel the message came in through (Waku's chat_log.source:
+    # cli/voice/telegram — here whatsapp/webchat/api). Open-ended, so no CHECK,
+    # unlike facts.source. Nullable until the transport threads it through.
+    source: Mapped[str | None] = mapped_column(String(32))
     # Per-turn telemetry (gate decision, latency, tools, iterations) — ADR-0002.
     meta: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     consolidated: Mapped[bool] = mapped_column(
