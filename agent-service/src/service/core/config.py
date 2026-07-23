@@ -54,6 +54,18 @@ class Settings(BaseSettings):
         alias="ANTHROPIC_CHAT_FALLBACK_MODEL",
     )
 
+    # --- Embeddings (semantic memory, ADR-0003) ---
+    # Anthropic has no first-party embeddings API and recommends Voyage AI; the
+    # agent's semantic-memory store embeds facts/queries via Voyage's REST API
+    # (called over httpx, no vendor SDK — see agent/memory/embeddings.py). These
+    # values are injected into agent/memory at wiring time; the brain never reads
+    # this Settings object (CLAUDE.md §4).
+    voyage_api_key: str = Field(alias="VOYAGE_API_KEY")
+
+    embedding_model: str = Field(default="voyage-3.5", alias="EMBEDDING_MODEL")
+
+    embedding_dims: int = Field(default=1024, alias="EMBEDDING_DIMS")
+
     # --- External systems ---
     # BNPL backend the agent's tools query (see agent/tools/bnpl.py).
     bnpl_api_url: str = Field(default="http://localhost:3001", alias="BNPL_API_URL")

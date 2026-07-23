@@ -18,9 +18,8 @@ End-loop guardials (the orange box's exit conditions):
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import cast
 
 import anthropic
 from anthropic import APIError
@@ -33,12 +32,11 @@ from anthropic.types import (
     ToolUseBlock,
 )
 
-from agent.tools.registry import ToolRegistry
-
 # Observers let the gateway show tool calls live and let ops/tracing record
-# them - without either being wired into the loop's logic.
-LoopEvent = dict[str, Any]
-Observer = Callable[[str, LoopEvent], None]
+# them - without either being wired into the loop's logic. Defined in
+# agent.observability so every layer that emits events shares one signature.
+from agent.observability import LoopEvent, Observer
+from agent.tools.registry import ToolRegistry
 
 
 @dataclass
