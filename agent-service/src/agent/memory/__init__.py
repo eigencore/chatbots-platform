@@ -23,8 +23,8 @@ session for the search. The LLM call and the DB session never overlap.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from anthropic import AsyncAnthropic
@@ -32,14 +32,16 @@ from anthropic import AsyncAnthropic
 from agent.memory.db import Database
 from agent.memory.embeddings import Embedder
 from agent.memory.episodic.store import PostgresEpisodeStore
+from agent.memory.procedural.loader import SkillLoader
 from agent.memory.repositories import SessionRepository
 from agent.memory.retrieval_gate import should_retrieve
 from agent.memory.semantic.store import PostgresFactStore
+from agent.observability import Observer
 
-# A lightweight progress hook: (event_name, payload). Used to surface the gate's
-# decision (and later consolidation) to a trace/dashboard without coupling the
-# brain to any observability backend.
-NotifyFn = Callable[[str, dict[str, Any]], None]
+# Skills live at the project root's skills/ dir (Waku's layout). Our package
+# sits one level deeper under src/agent/, so it's parents[3] (agent-service/),
+# where Waku's is parents[2].
+REPO_SKILLS = Path(__file__).resolve().parents[3] / "skills"
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,9 +72,13 @@ class Memory:
         # service still runs, just without paraphrase matching (ADR-0003 §7).
         self.facts = PostgresFactStore(db, embedder)
         self.episodes = PostgresEpisodeStore(db)
+        # Repo skills only for now. Waku also scans a user-home dir
+        # (WAKU_HOME/skills) for installed/agent-authored skills; on serverless
+        # there is no such home, so that path lands with its own decision later.
+        self.skills = SkillLoader([REPO_SKILLS])
 
     # ---- retrieval (gated — see retrieval_gate.py for why) -----------------
-    async def gated_retrieve(self, message: str, notify: NotifyFn | None = None) -> str:
+    async def gated_retrieve(self, message: str, notify: Observer | None = None) -> str:
         """Fetch relevant memory for a turn — but only if the gate says to.
 
         The gate is one cheap LLM call and touches no DB; the search that
@@ -95,11 +101,11 @@ class Memory:
 
     # ---- procedural --------------------------------------------------------
     def matching_skills(self, message: str) -> str:
-        """Procedural memory (SKILL.md policies). Not built yet — ``agent/skills``
-        is a later phase (CLAUDE.md §9). Returns nothing so the facade surface
-        already matches Waku's; wire it up when ``procedural/`` lands.
-        """
-        return ""
+        """Procedural memory: the bodies of any SKILL.md policies whose
+        name+description overlaps this message (progressive disclosure). Empty
+        when nothing matches — or when the skills/ dir has no skills yet."""
+        matched = self.skills.match(message)
+        return "\n\n".join(f"### {s.name}\n{s.body}" for s in matched)
 
     # ---- sessions & chat log ----------------------------------------------
     # In Waku these live on the facade (they are the raw log consolidation reads
@@ -107,20 +113,24 @@ class Memory:
     # (agent/memory/models.py) — sessions are created explicitly, not implied.
     async def log_chat(
         self,
-        session_id: uuid.UUID,
         user_message: str,
         reply: str,
+        session_id: uuid.UUID,
+        source: str | None = None,
         meta: dict[str, Any] | None = None,
     ) -> None:
         """Append one full turn (user + assistant) in a single short transaction.
 
-        Per-turn telemetry (gate decision, latency, tools) rides on the
-        assistant row's ``meta`` so a reopened thread can rebuild the turn.
+        ``source`` (the input channel) tags both rows, as in Waku. Per-turn
+        telemetry (gate decision, latency, tools) rides on the assistant row's
+        ``meta`` so a reopened thread can rebuild the turn.
         """
         async with self._db.session() as session:
             repo = SessionRepository(session)
-            await repo.append_message(session_id, "user", user_message)
-            await repo.append_message(session_id, "assistant", reply, meta=meta)
+            await repo.append_message(session_id, "user", user_message, source=source)
+            await repo.append_message(
+                session_id, "assistant", reply, source=source, meta=meta
+            )
 
     async def session_history(self, session_id: uuid.UUID) -> list[tuple[str, str]]:
         """The (user, assistant) exchanges of a past session, in order — used to
