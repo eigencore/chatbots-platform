@@ -1,7 +1,7 @@
 """initial agent schema
 
 Revision ID: 63d589f0b8df
-Revises: 
+Revises:
 Create Date: 2026-07-22 09:27:59.732471
 
 """
