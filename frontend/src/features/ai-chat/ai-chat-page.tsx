@@ -81,7 +81,7 @@ export function AiChatPage() {
     const abortController = new AbortController()
     abortControllerRef.current = abortController
     setDraftMessage('')
-    setStreamingState({ assistantMessageId: null, model: null, stopReason: null, text: '', tools: [], usage: null })
+    setStreamingState({ assistantMessageId: null, model: null, sessionId: null, stopReason: null, text: '', tools: [], usage: null })
     setIsStreaming(true)
 
     try {

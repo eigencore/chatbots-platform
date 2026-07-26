@@ -1,0 +1,20 @@
+{"type": "turn_start", "user_message": "Hola, ¿hacen envíos a Caracas?", "ts": "2026-07-26T16:36:21.935+00:00"}
+{"type": "gate", "decision": "skip", "reason": "General shipping inquiry, self-contained", "ts": "2026-07-26T16:36:23.654+00:00"}
+{"type": "llm", "provider": "anthropic", "model": "claude-sonnet-5", "iteration": 1, "stop_reason": "end_turn", "usage": {"in": 789, "out": 203}, "ts": "2026-07-26T16:36:28.025+00:00"}
+{"type": "turn_end", "reply": "¡Hola! Con gusto te explico: Cashea es un servicio de pago a plazos (Buy-Now-Pay-Later); nosotros no somos quienes gestionan el envío ni la logística de entrega de los productos. Los envíos y su cobertura dependen del comercio o tienda donde hiciste la compra.\n\nSi tienes un número de orden, puedo consultarlo para ver el estado y los detalles, pero la información específica de si hacen envíos a Caracas te la puede confirmar mejor la tienda donde compraste. ¿Tienes un número de orden que quieras que revise?", "iterations": 1, "ts": "2026-07-26T16:36:28.037+00:00"}
+{"type": "turn_start", "user_message": "Hola, me llamo Max", "ts": "2026-07-26T16:36:53.151+00:00"}
+{"type": "gate", "decision": "skip", "reason": "Greeting only, no support need", "ts": "2026-07-26T16:36:54.100+00:00"}
+{"type": "llm", "provider": "anthropic", "model": "claude-sonnet-5", "iteration": 1, "stop_reason": "end_turn", "usage": {"in": 780, "out": 117}, "ts": "2026-07-26T16:36:56.322+00:00"}
+{"type": "turn_end", "reply": "¡Hola, Max! 😊 Un gusto saludarte. Soy Cheo, tu asistente de soporte de Cashea.\n\n¿En qué puedo ayudarte hoy? Si tienes alguna pregunta sobre un pedido, pago o plan BNPL, puedes darme el número de orden y lo reviso enseguida.", "iterations": 1, "ts": "2026-07-26T16:36:56.328+00:00"}
+{"type": "turn_start", "user_message": "Hola, me llamo Max. Recuérdalo.", "ts": "2026-07-26T16:38:11.135+00:00"}
+{"type": "gate", "decision": "skip", "reason": "Greeting and name introduction only", "ts": "2026-07-26T16:38:11.966+00:00"}
+{"type": "llm", "provider": "anthropic", "model": "claude-sonnet-5", "iteration": 1, "stop_reason": "end_turn", "usage": {"in": 789, "out": 60}, "ts": "2026-07-26T16:38:13.796+00:00"}
+{"type": "turn_end", "reply": "¡Hola, Max! Encantado de saludarte. Lo tendré presente durante nuestra conversación. ¿En qué puedo ayudarte hoy? 😊", "iterations": 1, "ts": "2026-07-26T16:38:13.803+00:00"}
+{"type": "turn_start", "user_message": "¿cómo me llamo?", "ts": "2026-07-26T16:38:13.824+00:00"}
+{"type": "gate", "decision": "skip", "reason": "Greeting or personal question", "ts": "2026-07-26T16:38:14.627+00:00"}
+{"type": "llm", "provider": "anthropic", "model": "claude-sonnet-5", "iteration": 1, "stop_reason": "end_turn", "usage": {"in": 861, "out": 32}, "ts": "2026-07-26T16:38:16.399+00:00"}
+{"type": "turn_end", "reply": "Te llamas Max. 😊 ¿En qué puedo ayudarte hoy?", "iterations": 1, "ts": "2026-07-26T16:38:16.405+00:00"}
+{"type": "turn_start", "user_message": "Hola", "ts": "2026-07-26T17:12:59.168+00:00"}
+{"type": "gate", "decision": "skip", "reason": "Greeting only, no context needed", "ts": "2026-07-26T17:13:00.455+00:00"}
+{"type": "llm", "provider": "anthropic", "model": "claude-sonnet-5", "iteration": 1, "stop_reason": "end_turn", "usage": {"in": 773, "out": 106}, "ts": "2026-07-26T17:13:02.716+00:00"}
+{"type": "turn_end", "reply": "¡Hola! Soy Cheo, tu asistente de soporte de Cashea. 😊\n\n¿En qué puedo ayudarte hoy? Si tienes alguna consulta sobre un pedido, por favor comparte el número de orden (por ejemplo, \"ord_0001\") para poder revisarlo.", "iterations": 1, "ts": "2026-07-26T17:13:02.725+00:00"}

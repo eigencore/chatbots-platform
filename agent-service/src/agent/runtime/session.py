@@ -46,12 +46,6 @@ def load_soul() -> str:
     return DEFAULT_SOUL
 
 
-# How many recent (user, assistant) turns switch() reloads into working memory.
-# Waku reads this from settings (WAKU_HISTORY_TURNS, default 12); we keep it a
-# constant until there's a config seam to inject it.
-HISTORY_TURNS = 12
-
-
 class Session:
     """Holds one conversation: the chat history plus the recipe for the system
     prompt. One Session per gateway connection."""
@@ -131,7 +125,7 @@ class Session:
         self.session_id = session_id
         self.history = []
 
-    async def switch(self, session_id: uuid.UUID) -> None:
+    async def switch(self, session_id: uuid.UUID, history_turns: int) -> None:
         self.session_id = session_id
         self.history = []
         if self.memory is None:
@@ -139,7 +133,7 @@ class Session:
         # Only the recent tail of a past conversation goes back into working
         # memory — don't hold the whole thread. Async because session_history
         # reads Postgres; windowed by HISTORY_TURNS (Waku uses settings).
-        recent = (await self.memory.session_history(session_id))[-HISTORY_TURNS:]
+        recent = (await self.memory.session_history(session_id))[-history_turns:]
         for user_msg, reply in recent:
             self.history.append({"role": "user", "content": user_msg})
             self.history.append({"role": "assistant", "content": reply})

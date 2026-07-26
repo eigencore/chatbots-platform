@@ -20,6 +20,9 @@ import pytest
 os.environ.setdefault("ANTHROPIC_API_KEY", "test-key-not-used")
 os.environ.setdefault("VOYAGE_API_KEY", "test-key-not-used")
 os.environ.setdefault("ENVIRONMENT", "dev")
+# Tests own their schema (integration migrates a dedicated test DB); never let a
+# lifespan that happens to run migrate against a real database mid-suite.
+os.environ.setdefault("RUN_MIGRATIONS_ON_STARTUP", "false")
 
 from service.main import create_app  # noqa: E402  (must follow env injection above)
 
