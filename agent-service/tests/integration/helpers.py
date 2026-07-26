@@ -18,6 +18,7 @@ is ``[gate_response, *loop_responses]`` — exactly Waku's ordering.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Literal
 
 from anthropic.types import Message, TextBlock, ToolUseBlock, Usage
@@ -86,14 +87,17 @@ def make_agent(
     tools: ToolRegistry | None = None,
     chat_model: str = "fake-chat-model",
     fast_model: str = "fake-fast-model",
+    trace_dir: Path | None = None,
 ) -> Agent:
     """Assemble a wired ``Agent`` over the test DB with a fake model injected.
 
     Mirrors Waku's ``make_waku``: calls the very same ``build_agent`` factory the
-    transport lifespan uses, but with the scripted client, no trace dir
-    (stdout-only) and no embedder (semantic memory degrades to full-text search —
-    fine offline). Sharing the factory is the point: the harness can't drift from
-    how production assembles the Agent.
+    transport lifespan uses, but with the scripted client, no embedder (semantic
+    memory degrades to full-text search — fine offline) and, by default, no trace
+    dir (stdout-only). Sharing the factory is the point: the harness can't drift
+    from how production assembles the Agent.
+
+    Pass ``trace_dir`` (a tmp_path) to assert on what a turn actually wrote.
     """
     return build_agent(
         client=client,
@@ -101,4 +105,5 @@ def make_agent(
         tools=tools or ToolRegistry(),
         chat_model=chat_model,
         fast_model=fast_model,
+        trace_dir=trace_dir,
     )

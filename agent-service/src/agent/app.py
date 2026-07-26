@@ -139,7 +139,7 @@ class Agent:
         notify = compose(observer, self._tracer.event, _capture)
         t0 = time.perf_counter()
 
-        with self._tracer.turn(user_message):
+        with self._tracer.turn(user_message, session_id=str(session_id)):
             # No held session (unlike Waku): build one per request and load this
             # conversation's recent history from Postgres before assembling the
             # prompt. Discarded when the turn ends — nothing conversation-specific
@@ -205,7 +205,11 @@ class Agent:
             # export_markdown (a human-readable MEMORY.md mirror) has no home on an
             # ephemeral FS; revisit if we ever want it in a bucket.
 
-        self._tracer.end_turn(result.reply, result.iterations)
+            # Inside the block on purpose: the turn's session binding is released
+            # on exit, so a turn_end written outside would be the only record
+            # missing its session_id. The OTel flush moved into turn()'s cleanup.
+            self._tracer.end_turn(result.reply, result.iterations)
+
         return result
 
 

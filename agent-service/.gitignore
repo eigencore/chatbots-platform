@@ -20,5 +20,7 @@ dist/
 coverage.xml
 htmlcov/
 
+.traces/
+
 # Note: .env is already git-ignored by the repo-root .gitignore; uv.lock is
 # intentionally NOT ignored (committed for reproducible installs).
