@@ -9,7 +9,9 @@ deterministic); Postgres is real (the thing under test). See ``helpers.py`` /
 
 from __future__ import annotations
 
+import json
 import uuid
+from pathlib import Path
 from typing import Any
 
 from agent.memory.db import Database
@@ -90,6 +92,42 @@ async def test_turn_meta_is_saved_with_gate_iterations_and_tools(
     assert [t["tool"] for t in meta["tools"]] == ["lookup_order"]
     assert meta["model"] == "fake-chat-model"
     assert meta["provider"] == "anthropic"
+
+
+async def test_a_turn_binds_every_trace_record_to_its_session(
+    database: Database, tmp_path: Path
+) -> None:
+    """End-to-end wiring: the unit tests prove the Tracer *can* stamp a session;
+    this proves ``respond()`` actually hands it the id it holds (CLAUDE.md §2.4 —
+    every event under a trace id bound to the conversation)."""
+    client = ScriptedClient(
+        [
+            response(
+                [text_block('{"retrieve": false, "query": "", "reason": "greeting"}')]
+            ),
+            response([text_block("¡Hola!")], in_tokens=11, out_tokens=3),
+        ]
+    )
+    agent = make_agent(database, client, trace_dir=tmp_path)
+    session_id = await _new_session(database)
+
+    await agent.respond(session_id, "hola")
+
+    traces = [
+        json.loads(line)
+        for f in tmp_path.glob("*.jsonl")
+        if f.name != "usage.jsonl"
+        for line in f.read_text().splitlines()
+    ]
+    assert [t["type"] for t in traces] == ["turn_start", "gate", "llm", "turn_end"]
+    assert {t["session_id"] for t in traces} == {str(session_id)}
+    assert len({t["turn_id"] for t in traces}) == 1
+
+    # The spend ledger is attributed too, so cost can be read per conversation.
+    usage = [
+        json.loads(line) for line in (tmp_path / "usage.jsonl").read_text().splitlines()
+    ]
+    assert [u["session_id"] for u in usage] == [str(session_id)]
 
 
 async def test_no_tool_turn_still_saves_meta(database: Database) -> None:
