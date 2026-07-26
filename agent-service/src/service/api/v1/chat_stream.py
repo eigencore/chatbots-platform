@@ -1,10 +1,11 @@
 """Streaming chat endpoint (SSE) — tokens as they are generated.
 
-`run_loop(stream=True)` emits deltas through the observer callback, but still
-returns a single final result — that is *in-process* streaming, not HTTP
-streaming. Here we bridge it: the loop runs as a background task and pushes each
-delta into a queue; the Server-Sent Events generator drains the queue and yields
-`delta` events live, then a terminal `done` (full reply) or `error` event.
+``agent.respond(stream=True)`` runs the loop with an observer that emits token
+deltas; here we bridge that to Server-Sent Events. The turn runs as a background
+task pushing events into a queue; the SSE generator drains it and yields
+``session`` (the id, first, so the client can continue the thread), ``delta``
+(live text), ``tool`` (transparency), then a terminal ``done`` (full reply) or
+``error``.
 """
 
 from __future__ import annotations
@@ -16,36 +17,31 @@ from typing import Any
 
 import anthropic
 import structlog
-from anthropic import AsyncAnthropic
-from anthropic.types import MessageParam
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
-from agent.loop.agent import run_loop
-from agent.tools.registry import ToolRegistry
-from service.api.v1.chat import DEFAULT_SYSTEM, ChatRequest
-from service.core.config import Settings, get_settings
-from service.core.llm import get_llm_client
-from service.core.tooling import get_registry
+from agent.app import Agent
+from service.api.v1.chat import ChatRequest
+from service.core.agent import get_agent
 
 log = structlog.get_logger()
 
 router = APIRouter(tags=["chat"])
 
-_DONE = object()  # sentinel: the loop finished producing events
+_DONE = object()  # sentinel: the turn finished producing events
 
 
 def _sse(event: str, data: Any) -> str:
-    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+    return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
 
 
 @router.post("/chat/stream")
 async def chat_stream(
     req: ChatRequest,
-    client: AsyncAnthropic = Depends(get_llm_client),
-    settings: Settings = Depends(get_settings),
-    tools: ToolRegistry = Depends(get_registry),
+    agent: Agent = Depends(get_agent),
 ) -> StreamingResponse:
+    # New conversation → mint a session up front (before any bytes are streamed).
+    session_id = req.session_id or await agent.start_session()
     queue: asyncio.Queue[Any] = asyncio.Queue()
 
     def observer(kind: str, event: dict[str, Any]) -> None:
@@ -66,20 +62,15 @@ async def chat_stream(
                 )
             )
         elif kind == "limit_reached":
-            # Lets the client tell a natural "done" apart from hitting the
-            # iteration cap (the canned reply still arrives as `done` after).
             queue.put_nowait(("limit_reached", event))
 
     async def drive() -> None:
-        messages: list[MessageParam] = [{"role": "user", "content": req.message}]
         try:
-            result = await run_loop(
-                client=client,
-                model=settings.anthropic_chat_model,
-                system=DEFAULT_SYSTEM,
-                messages=messages,
-                tools=tools,
+            result = await agent.respond(
+                session_id,
+                req.message,
                 observer=observer,
+                source="api",
                 stream=True,
             )
             queue.put_nowait(("done", result.reply))
@@ -89,9 +80,8 @@ async def chat_stream(
             log.error("llm.provider_error", error=str(exc), path="/v1/chat/stream")
             queue.put_nowait(("error", "The assistant is temporarily unavailable."))
         except Exception as exc:
-            # Any non-provider failure (bug, config, transport) must not break
-            # the stream silently — headers are already gone, so emit an opaque
-            # error event and log the detail server-side.
+            # Any non-provider failure must not break the stream silently — emit
+            # an opaque error event and log the detail server-side.
             log.error(
                 "chat_stream.unexpected_error",
                 error=str(exc),
@@ -102,6 +92,8 @@ async def chat_stream(
             queue.put_nowait(_DONE)
 
     async def events() -> AsyncIterator[str]:
+        # First frame: the session id, so the client can continue this thread.
+        yield _sse("session", {"session_id": str(session_id)})
         task = asyncio.create_task(drive())
         try:
             while True:
@@ -111,15 +103,13 @@ async def chat_stream(
                 kind, payload = item
                 yield _sse(kind, payload)
         finally:
-            # Client disconnected (or generator closed): cancel the loop task so
-            # it stops calling the provider. A bare ``gather`` would *wait* for
-            # it, burning tokens after the client is gone — costly on Cloud Run.
+            # Client disconnected (or generator closed): cancel the turn so it
+            # stops calling the provider — burning tokens after the client is
+            # gone is costly on Cloud Run.
             task.cancel()
             try:
                 await task
             except asyncio.CancelledError:
-                # Expected: task.cancel() above surfaces as CancelledError here.
-                # Swallow it so the generator closes cleanly on client teardown.
                 pass
 
     return StreamingResponse(events(), media_type="text/event-stream")

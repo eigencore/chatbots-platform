@@ -27,6 +27,14 @@ class Settings(BaseSettings):
     debug: bool = Field(default=False, alias="DEBUG")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
 
+    # Apply pending Alembic migrations on startup. Convenient for local dev
+    # (bring the service up and the schema is at head). Turn OFF in prod / Cloud
+    # Run — migrations belong in the deploy pipeline there, not the request path
+    # (see service/core/migrations.py for the why).
+    run_migrations_on_startup: bool = Field(
+        default=True, alias="RUN_MIGRATIONS_ON_STARTUP"
+    )
+
     api_title: str = "Agent Service API"
     api_version: str = "0.1.0"
 
@@ -65,6 +73,10 @@ class Settings(BaseSettings):
     embedding_model: str = Field(default="voyage-3.5", alias="EMBEDDING_MODEL")
 
     embedding_dims: int = Field(default=1024, alias="EMBEDDING_DIMS")
+
+    # --- Tracing ---
+    otel_endpoint: str = Field(default="", alias="OTEL_EXPORTER_OTLP_ENDPOINT")
+    trace_dir: Path = Field(default=_service_root / ".traces", alias="TRACE_DIR")
 
     # --- External systems ---
     # BNPL backend the agent's tools query (see agent/tools/bnpl.py).

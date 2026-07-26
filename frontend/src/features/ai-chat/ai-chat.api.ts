@@ -38,6 +38,7 @@ export type StreamingToolCall = {
 export type StreamingChatState = {
   assistantMessageId: string | null
   model: string | null
+  sessionId: string | null
   stopReason: string | null
   text: string
   tools: StreamingToolCall[]
@@ -59,13 +60,17 @@ export type StreamHandlers = {
 const STORAGE_KEY = 'agent-chat-state'
 const AGENT_API_URL = import.meta.env.VITE_AGENT_API_URL ?? 'http://localhost:8000'
 
-type StoreShape = Record<string, { conversation: Conversation; messages: ChatMessage[] }>
-
-const StoreEntrySchema = z.object({ conversation: ConversationSchema, messages: z.array(ChatMessageSchema) })
+// `sessionId` is the agent-service session this local conversation maps to.
+// Optional: set after the first turn, from the stream's `session` event.
+const StoreEntrySchema = z.object({ conversation: ConversationSchema, messages: z.array(ChatMessageSchema), sessionId: z.string().optional() })
 const StoreSchema = z.record(z.string(), StoreEntrySchema)
 
+// Derived from the schema (single source of truth) so the parsed store type and
+// the in-memory type never drift under exactOptionalPropertyTypes.
+type StoreShape = z.infer<typeof StoreSchema>
+
 function emptyState(): StreamingChatState {
-  return { assistantMessageId: null, model: null, stopReason: null, text: '', tools: [], usage: null }
+  return { assistantMessageId: null, model: null, sessionId: null, stopReason: null, text: '', tools: [], usage: null }
 }
 
 function loadStore(): StoreShape {
@@ -164,6 +169,16 @@ function appendMessages(conversationId: string, messages: ChatMessage[]): void {
   writeStore(store)
 }
 
+// Bind this local conversation to its agent-service session, so later turns
+// resend the id and the server reloads the thread's history (continuity).
+function setSessionId(conversationId: string, sessionId: string): void {
+  const store = { ...cache }
+  const entry = store[conversationId]
+  if (!entry || entry.sessionId === sessionId) return
+  entry.sessionId = sessionId
+  writeStore(store)
+}
+
 // ---------------------------------------------------------------------------
 // Streaming: POST /v1/chat/stream against the agent-service.
 //
@@ -177,8 +192,12 @@ export async function sendChatMessageStream(
   signal: AbortSignal,
   handlers: StreamHandlers = {},
 ): Promise<StreamingChatState> {
+  // Continue the server-side thread when we already know its session id;
+  // omit it on the first turn so the agent-service mints one (returned via the
+  // stream's `session` event).
+  const existingSessionId = cache[conversationId]?.sessionId
   const response = await fetch(`${AGENT_API_URL}/v1/chat/stream`, {
-    body: JSON.stringify({ message: content }),
+    body: JSON.stringify(existingSessionId ? { message: content, session_id: existingSessionId } : { message: content }),
     headers: { 'Content-Type': 'application/json' },
     method: 'POST',
     signal,
@@ -193,6 +212,12 @@ export async function sendChatMessageStream(
   }
 
   const finalState = await readSseStream(response.body, handlers)
+
+  // Bind the conversation to its server session on the first turn, so the next
+  // message resends the id and the agent reloads this thread's history.
+  if (finalState.sessionId) {
+    setSessionId(conversationId, finalState.sessionId)
+  }
 
   // Persist the turn locally so it survives navigation / reload.
   const timestamp = nowIso()
@@ -267,6 +292,11 @@ function applySseFrame(state: StreamingChatState, frame: string): StreamingChatS
 
   const payload = JSON.parse(data) as unknown
   switch (event) {
+    case 'session': {
+      // First frame: the agent-service session id for this conversation.
+      const parsed = z.object({ session_id: z.string() }).safeParse(payload)
+      return parsed.success ? { ...state, sessionId: parsed.data.session_id } : state
+    }
     case 'delta': {
       // data is a JSON string — one text chunk.
       const delta = typeof payload === 'string' ? payload : String(payload)

@@ -1,53 +1,52 @@
-"""Chat endpoint — the first place the agent loop actually runs.
+"""Chat endpoint — one user message in, one reply out, over the agent loop.
 
-Single-turn and stateless for now: one user message in, one reply out. No
-session/history and no skills yet — those are separate pillars (`agent/runtime`,
-`agent/skills`) that will assemble a richer `system` + `messages` later. This
-endpoint just proves the `service -> agent` path end to end.
+Stateless per request: the caller passes a ``session_id`` to continue a
+conversation, or omits it to start a new one (the id is returned so the client
+can send it on later turns). The ``Agent`` loads that conversation's history from
+Postgres, runs the turn, persists it, and traces it — nothing conversation-
+specific lives in the process between requests (CLAUDE.md §9).
 """
 
 from __future__ import annotations
 
-from anthropic import AsyncAnthropic
-from anthropic.types import MessageParam
+import uuid
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from agent.loop.agent import run_loop
-from agent.tools.registry import ToolRegistry
-from service.core.config import Settings, get_settings
-from service.core.llm import get_llm_client
-from service.core.tooling import get_registry
+from agent.app import Agent
+from service.core.agent import get_agent
 
 router = APIRouter(tags=["chat"])
-
-# Placeholder persona. TODO: move to agent/runtime/session once that pillar
-# lands — that is where the system prompt, history, and skills get assembled.
-DEFAULT_SYSTEM = "You are a helpful assistant. Answer concisely and honestly."
 
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
+    session_id: uuid.UUID | None = Field(
+        default=None,
+        description=(
+            "Conversation to continue. Omit to start a new one; the created id is "
+            "returned so the client can send it on later turns."
+        ),
+    )
 
 
 class ChatResponse(BaseModel):
     reply: str
     iterations: int
+    session_id: uuid.UUID
 
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat(
     req: ChatRequest,
-    client: AsyncAnthropic = Depends(get_llm_client),
-    settings: Settings = Depends(get_settings),
-    tools: ToolRegistry = Depends(get_registry),
+    agent: Agent = Depends(get_agent),
 ) -> ChatResponse:
-    messages: list[MessageParam] = [{"role": "user", "content": req.message}]
-    result = await run_loop(
-        client=client,
-        model=settings.anthropic_chat_model,
-        system=DEFAULT_SYSTEM,
-        messages=messages,
-        tools=tools,
+    # New conversation → mint a session up front (chat_messages FKs to it).
+    session_id = req.session_id or await agent.start_session()
+    result = await agent.respond(session_id, req.message, source="api")
+    return ChatResponse(
+        reply=result.reply,
+        iterations=result.iterations,
+        session_id=session_id,
     )
-    return ChatResponse(reply=result.reply, iterations=result.iterations)

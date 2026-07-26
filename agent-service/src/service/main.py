@@ -29,8 +29,14 @@ from service import SERVICE_NAME, __version__
 from service.api.errors import handle_provider_error
 from service.api.health import router as health_router
 from service.api.v1.router import router as v1_router
+from service.core.agent import (
+    build_database,
+    build_embedder,
+    build_service_agent,
+)
 from service.core.config import Settings, get_settings
 from service.core.llm import build_anthropic_client
+from service.core.migrations import upgrade_to_head
 from service.core.tooling import build_bnpl_client
 
 
@@ -74,17 +80,36 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         version=__version__,
         environment=settings.environment,
     )
+    # Bring the schema to head before anything serves. Dev convenience; off in
+    # prod (RUN_MIGRATIONS_ON_STARTUP=false) where migrations are a deploy step.
+    if settings.run_migrations_on_startup:
+        log.info("migrations.upgrade.start")
+        await upgrade_to_head()
+        log.info("migrations.upgrade.done")
     # Build the LLM client once and reuse it — a per-request client would leak
     # connections. Routes reach it via the get_llm_client dependency.
     app.state.llm = build_anthropic_client(settings)
     app.state.bnpl = build_bnpl_client(settings)
     # Assemble the tool registry once, bound to the process-wide BNPL client.
     app.state.registry = build_registry(app.state.bnpl)
+    # Durable stores for memory & sessions (pooled) + the assembled Agent — the
+    # brain the request path calls. Built once; nothing conversation-specific.
+    app.state.db = build_database(settings)
+    app.state.embedder = build_embedder(settings)
+    app.state.agent = build_service_agent(
+        settings,
+        client=app.state.llm,
+        db=app.state.db,
+        tools=app.state.registry,
+        embedder=app.state.embedder,
+    )
     try:
         yield
     finally:
         await app.state.llm.close()
         await app.state.bnpl.aclose()
+        await app.state.embedder.aclose()
+        await app.state.db.dispose()
         log.info("service.stop", service=SERVICE_NAME)
 
 
