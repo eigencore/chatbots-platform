@@ -4,8 +4,14 @@ import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vite'
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss()],
+  // Tests must not inherit the developer's git-ignored .env: with every VITE_*
+  // var defined, the `??` fallbacks in api-client.ts never execute, so local
+  // runs diverge from CI (which has no .env) on both assertions and branch
+  // coverage. Point envDir at a directory with no env files so `import.meta.env`
+  // is empty everywhere; tests that need a var declare it with vi.stubEnv.
+  envDir: mode === 'test' ? './src/test' : undefined,
   test: {
     environment: 'jsdom',
     globals: false,
@@ -51,4 +57,4 @@ export default defineConfig({
       ],
     },
   },
-})
+}))

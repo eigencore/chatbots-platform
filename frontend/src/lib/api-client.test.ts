@@ -6,10 +6,16 @@ afterEach(() => {
   setWorkspaceId('')
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 describe('apiRequest', () => {
   it('sends workspace and actor headers and parses the response schema', async () => {
+    // Pin the env this test asserts on: vite loads the developer's local .env
+    // in test mode too, so relying on the code defaults makes the run depend on
+    // a git-ignored file (and CI-vs-local diverge).
+    vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8000')
+    vi.stubEnv('VITE_ACTOR_ID', 'local-dev')
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
     setWorkspaceId('support-lab')
@@ -27,6 +33,7 @@ describe('apiRequest', () => {
   })
 
   it('falls back to the env workspace when route scope is cleared', async () => {
+    vi.stubEnv('VITE_WORKSPACE_ID', 'default')
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
     setWorkspaceId('')
