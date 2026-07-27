@@ -11,7 +11,7 @@
     "@faker-js/faker": "^10.1.0",
     "@hono/zod-validator": "^0.7.2",
     "hono": "^4.8.5",
-    "@hono/node-server": "^1.15.0",
+    "@hono/node-server": "^2.0.12",
     "zod": "^4.4.3"
   },
   "devDependencies": {
