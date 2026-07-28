@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: agent-service } }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-agent
       # En PRs de Dependabot, aplicar formato nuevo del linter antes de checkear
       # (versiones nuevas de ruff pueden cambiar reglas de formato).
@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: agent-service } }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-agent
       - run: uv run mypy src tests
 
@@ -61,7 +61,7 @@ jobs:
       # The suite creates and migrates its own database on this server.
       AGENT_TEST_DATABASE_URL: postgresql+asyncpg://chatbots:chatbots@localhost:5432/chatbots_platform_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-agent
       - run: uv run pytest --cov --cov-report=term-missing --cov-report=xml -q
       - uses: actions/upload-artifact@v4
@@ -74,7 +74,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: frontend } }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-frontend
       - run: bunx oxlint
 
@@ -82,7 +82,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: frontend } }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-frontend
       - run: bunx tsc --noEmit
 
@@ -90,7 +90,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: frontend } }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-frontend
       - run: bun run test
       - uses: actions/upload-artifact@v4
@@ -103,7 +103,7 @@ jobs:
     needs: [frontend-lint, frontend-typecheck]
     defaults: { run: { working-directory: frontend } }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-frontend
       - run: bunx vite build
 
