@@ -1,0 +1,33 @@
+# CodeRabbit configuration
+# Docs: https://docs.coderabbit.ai/configuration/
+
+reviews:
+  # Review in English (technical reviews, not user-facing)
+  language: en-US
+  # Auto-request review on every PR
+  auto_review:
+    enabled: true
+    drafts: false
+  # Give concise, actionable feedback — no fluff
+  review_status: true
+  # High-level summary + walk-through + inline comments
+  profile: chill
+  # Ask for changes only when there's a real issue
+  request_changes_workflow: false
+
+  # Tools CodeRabbit can run during review
+  path_filters:
+    - "!**/.venv/**"
+    - "!**/node_modules/**"
+    - "!**/dist/**"
+    - "!**/coverage/**"
+    - "!**/.mypy_cache/**"
+    - "!**/.pytest_cache/**"
+    - "!**/.ruff_cache/**"
+    - "!**/uv.lock"
+    - "!**/bun.lock"
+    - "!**/*.jsonl"
+
+chat:
+  # Allow asking CodeRabbit questions in PR comments
+  auto_reply: true

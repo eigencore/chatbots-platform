@@ -10,7 +10,7 @@ Two deliberate structural choices:
   setup and teardown, with a clean ``yield`` boundary.
 
 Nothing here calls the LLM or the DB: this module wires the process. Business
-routers are mounted as they land.
+routers (health, chat) are mounted via ``include_router`` in ``create_app``.
 """
 
 from __future__ import annotations
