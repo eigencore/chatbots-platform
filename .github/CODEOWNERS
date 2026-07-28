@@ -1,0 +1,10 @@
+# CODEOWNERS — review cruzado obligatorio.
+# Cada PR requiere approval de un code owner distinto al autor.
+# Combined with branch protection "Disallow review from PR author",
+# this means: aleonsa's PRs are reviewed by MaxGalindo150, and vice versa.
+
+# Default owners for the entire repo.
+# To scope specific paths, add lines like:
+#   /agent-service/   @aleonsa @MaxGalindo150
+#   /frontend/        @aleonsa @MaxGalindo150
+*                   @aleonsa @MaxGalindo150
