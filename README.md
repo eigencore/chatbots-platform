@@ -98,6 +98,7 @@ Production images (multi-stage, slim, non-root) are a separate, later effort.
 
 | Doc | What it covers |
 |---|---|
+| [docs/roadmap.md](./docs/roadmap.md) | Project direction by phase — where we are, where we're going, the single-tenant → multi-tenant hinge |
 | [docs/architecture.md](./docs/architecture.md) | v2 infrastructure design: service topology, multi-tenancy rules, async/backpressure, deployment posture |
 | [docs/frontend-views.md](./docs/frontend-views.md) | Frontend route tree and view descriptions |
 | [docs/rag-design.md](./docs/rag-design.md) | pgvector strategy: halfvec + HNSW, hybrid FTS+semantic search with RRF, quantization valve |
