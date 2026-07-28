@@ -200,7 +200,7 @@ export function AiChatPage() {
                           <div className="truncate text-sm font-medium text-[var(--foreground)]">{conversation.title}</div>
                           <span className={`h-2 w-2 rounded-full ${conversation.status === 'active' ? 'bg-[var(--success)]' : 'bg-[var(--muted)]'}`} />
                         </div>
-                        <div className="mt-1 truncate text-[11px] text-[var(--muted)]">{agentName(agents, conversation.agentId)} / {new Date(conversation.updatedAt).toLocaleDateString()}</div>
+                        <div className="mt-1 truncate text-[11px] text-[var(--muted)]">{agentName(agents, conversation.agentId)} / {formatConversationDate(new Date(conversation.updatedAt))}</div>
                       </button>
                     ))}
                   </div>
@@ -438,4 +438,18 @@ function Field({ children, label }: { children: ReactNode; label: string }) {
 
 function agentName(agents: Agent[], agentId: string): string {
   return agents.find((agent) => agent.id === agentId)?.name ?? agentId
+}
+
+function formatConversationDate(date: Date): string {
+  const now = new Date()
+  const diffMs = now.getTime() - date.getTime()
+  const diffMin = Math.floor(diffMs / 60000)
+  const diffHr = Math.floor(diffMin / 60)
+  const isSameDay = date.toDateString() === now.toDateString()
+
+  if (diffMin < 1) return 'just now'
+  if (diffMin < 60) return `${diffMin}m ago`
+  if (isSameDay) return `${diffHr}h ago`
+  if (diffHr < 24) return 'yesterday'
+  return date.toLocaleDateString()
 }
