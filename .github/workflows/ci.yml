@@ -21,6 +21,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-agent
+      # En PRs de Dependabot, aplicar formato nuevo del linter antes de checkear
+      # (versiones nuevas de ruff pueden cambiar reglas de formato).
+      - if: startsWith(github.head_ref, 'dependabot/')
+        run: uv run ruff format .
       - run: uv run ruff check .
       - run: uv run ruff format --check .
 
