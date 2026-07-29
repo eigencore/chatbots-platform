@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
+from typing import Any
 
 import anthropic
 import httpx
@@ -34,6 +35,7 @@ class _FakeAgent:
         observer: Observer | None = None,
         source: str = "api",
         stream: bool = False,
+        context: dict[str, Any] | None = None,
     ) -> LoopResult:
         return LoopResult(reply="hi from fake", iterations=1)
 
@@ -78,6 +80,7 @@ class _BoomAgent:
         observer: Observer | None = None,
         source: str = "api",
         stream: bool = False,
+        context: dict[str, Any] | None = None,
     ) -> LoopResult:
         raise anthropic.APIError(
             "upstream boom", httpx.Request("POST", "http://test"), body=None

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
+from typing import Any
 
 import httpx
 import pytest
@@ -33,6 +34,7 @@ class _StreamAgent:
         observer: Observer | None = None,
         source: str = "api",
         stream: bool = False,
+        context: dict[str, Any] | None = None,
     ) -> LoopResult:
         assert observer is not None
         observer("text", {"delta": "Hola"})
@@ -84,6 +86,7 @@ class _CrashAgent:
         observer: Observer | None = None,
         source: str = "api",
         stream: bool = False,
+        context: dict[str, Any] | None = None,
     ) -> LoopResult:
         raise RuntimeError("sdk blew up")
 
@@ -126,6 +129,7 @@ class _ToolAgent:
         observer: Observer | None = None,
         source: str = "api",
         stream: bool = False,
+        context: dict[str, Any] | None = None,
     ) -> LoopResult:
         assert observer is not None
         observer(
