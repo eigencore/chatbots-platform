@@ -13,6 +13,7 @@ import { transactionRoutes } from "./routes/transactions.js";
 import { membershipRoutes } from "./routes/membership.js";
 import { scenarioRoutes } from "./routes/scenarios.js";
 import { paymentRoutes } from "./routes/payments.js";
+import { authRoutes } from "./routes/auth.js";
 
 const PORT = 3001;
 
@@ -39,6 +40,7 @@ app.route("/api/v1", transactionRoutes);
 app.route("/api/v1", membershipRoutes);
 app.route("/api/v1", scenarioRoutes);
 app.route("/api/v1", paymentRoutes);
+app.route("/api/v1", authRoutes);
 
 // Health (no prefix)
 app.route("/", healthRoutes);

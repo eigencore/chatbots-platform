@@ -111,6 +111,7 @@ class Agent:
         observer: Observer | None = None,
         source: str = "api",
         stream: bool = False,
+        context: dict[str, Any] | None = None,
     ) -> LoopResult:
         """One full turn: assemble working memory → run the loop → persist.
 
@@ -124,8 +125,10 @@ class Agent:
 
         ``source`` tags which channel the message arrived through (webchat /
         whatsapp / …) so the unified chat can show its origin. ``stream=True``
-        streams the reply text token by token to the observer. Everything that
-        happens is both shown (observer) and recorded (tracer).
+        streams the reply text token by token to the observer. ``context`` is
+        client-side page context (where the customer is in the host app) injected
+        into the system prompt so the agent can ground its answers. Everything
+        that happens is both shown (observer) and recorded (tracer).
         """
         captured: dict[str, Any] = {}
 
@@ -146,7 +149,7 @@ class Agent:
             # lives in the process between requests (CLAUDE.md §9).
             session = Session(session_id, memory=self._memory)
             await session.switch(session_id, self._config.history_turns)
-            system = await session.build_system(user_message, notify=notify)
+            system = await session.build_system(user_message, notify=notify, context=context)
 
             # session.history is list[dict]; the loop wants the SDK's MessageParam.
             # Cast at this boundary (as the loop casts its tool schemas) — the

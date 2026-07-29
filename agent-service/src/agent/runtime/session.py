@@ -59,7 +59,10 @@ class Session:
         self.history: list[dict[str, Any]] = []
 
     async def build_system(
-        self, user_message: str, notify: Observer | None = None
+        self,
+        user_message: str,
+        notify: Observer | None = None,
+        context: dict[str, Any] | None = None,
     ) -> str:
         # The service should know the request-handling clock so the model can
         # resolve relative dates ("ayer", "en 30 minutos"). TODO: timezone via env.
@@ -79,6 +82,26 @@ class Session:
             skills = self.memory.matching_skills(user_message)
             if skills:
                 parts.append("\nRelevant skill instructions:\n" + skills)
+
+        if context and (context.get("page") or context.get("user_id")):
+            lines = ["\n## Current Context"]
+            if context.get("app"):
+                lines.append(f"Host app: {context['app']}")
+            if context.get("user_id"):
+                lines.append(f"Customer id: {context['user_id']}")
+            if context.get("page"):
+                lines.append(f"The customer is currently viewing: {context['page']}")
+            if context.get("page_data") and isinstance(context["page_data"], dict):
+                details = ", ".join(
+                    f"{k}={v}" for k, v in context["page_data"].items() if v is not None
+                )
+                if details:
+                    lines.append(f"Details visible on screen: {details}")
+            lines.append(
+                "Use this context to ground your answers — the customer can see "
+                "this data on their screen."
+            )
+            parts.append("\n".join(lines))
 
         return "\n".join(parts)
 

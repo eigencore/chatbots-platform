@@ -78,13 +78,18 @@ services:
       - ./agent-service:/app
       - agent_service_venv:/app/.venv
 
-  # Frontend (React 19 + Vite + Bun).
+  # Frontend (React 19 + Vite + Bun) — BNPL consumer app + Cheo widget.
   frontend:
     build:
       context: ./frontend
     env_file:
       - path: ./frontend/.env
         required: false
+    environment:
+      # Browser-facing URLs — the host browser reaches these via the published
+      # ports, so they must stay on localhost (not compose service names).
+      VITE_MOCK_API_URL: http://localhost:3001
+      VITE_AGENT_API_URL: http://localhost:8000
     depends_on:
       - agent-service
       - mock-server

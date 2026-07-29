@@ -1,93 +1,106 @@
-import { createRootRoute, createRoute, createRouter, Navigate, Outlet } from '@tanstack/react-router'
-import { AppShell } from '../components/layout/app-shell'
-import { getDefaultOrgSlug, getDefaultWorkspaceSlug } from '../lib/api-client'
 import {
-  AiChatRoutePage,
-  DashboardRoutePage,
-  LoginRoutePage,
-  RegisterRoutePage,
-  OrganizationSettingsRoutePage,
-  WorkspaceSettingsRoutePage,
-  MockDebugRoutePage,
-} from './lazy-pages'
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  redirect,
+} from '@tanstack/react-router'
+import { AppShell } from '../components/layout/app-shell'
+import { LoginPage } from '../features/auth/login-page'
+import { DashboardPage } from '../features/dashboard/dashboard-page'
+import { OrdersPage } from '../features/orders/orders-page'
+import { OrderDetailPage } from '../features/orders/order-detail-page'
+import { PaymentsPage } from '../features/payments/payments-page'
+import { CreditPage } from '../features/credit/credit-page'
+import { ProfilePage } from '../features/profile/profile-page'
+
+function isAuthenticated(): boolean {
+  try {
+    return !!localStorage.getItem('bnpl_token')
+  } catch {
+    return false
+  }
+}
 
 const rootRoute = createRootRoute({
   component: () => <Outlet />,
 })
 
-const dashboardRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/dashboard/$orgSlug/$workspaceSlug',
-  component: AppShell,
-})
-
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/login',
-  component: LoginRoutePage,
+  beforeLoad: () => {
+    // Already logged in → go to dashboard.
+    if (isAuthenticated()) {
+      throw redirect({ to: '/' })
+    }
+  },
+  component: LoginPage,
 })
 
-const registerRoute = createRoute({
+const shellRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/register',
-  component: RegisterRoutePage,
+  id: 'shell',
+  // Auth guard: every route under the shell requires a token.
+  beforeLoad: () => {
+    if (!isAuthenticated()) {
+      throw redirect({ to: '/login' })
+    }
+  },
+  component: AppShell,
 })
 
-const dashboardIndexRoute = createRoute({
-  getParentRoute: () => dashboardRoute,
+const dashboardRoute = createRoute({
+  getParentRoute: () => shellRoute,
   path: '/',
-  component: DashboardRoutePage,
+  component: DashboardPage,
 })
 
-const aiChatRoute = createRoute({
-  getParentRoute: () => dashboardRoute,
-  path: '/ai-chat',
-  component: AiChatRoutePage,
+const ordersRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/orders',
+  component: OrdersPage,
 })
 
-const workspaceSettingsRoute = createRoute({
-  getParentRoute: () => dashboardRoute,
-  path: '/workspace-settings',
-  component: WorkspaceSettingsRoutePage,
+const orderDetailRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/orders/$orderId',
+  component: OrderDetailPage,
 })
 
-const organizationSettingsRoute = createRoute({
-  getParentRoute: () => dashboardRoute,
-  path: '/organization-settings',
-  component: OrganizationSettingsRoutePage,
+const paymentsRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/payments',
+  component: PaymentsPage,
 })
 
-const mockDebugRoute = createRoute({
-  getParentRoute: () => dashboardRoute,
-  path: '/mock-debug',
-  component: MockDebugRoutePage,
+const creditRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/credit',
+  component: CreditPage,
 })
 
-const indexRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/',
-  component: () => (
-    <Navigate params={{ orgSlug: getDefaultOrgSlug(), workspaceSlug: getDefaultWorkspaceSlug() }} replace to="/dashboard/$orgSlug/$workspaceSlug" />
-  ),
+const profileRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/profile',
+  component: ProfilePage,
 })
 
 const routeTree = rootRoute.addChildren([
-  indexRoute,
   loginRoute,
-  registerRoute,
-  dashboardRoute.addChildren([
-    dashboardIndexRoute,
-    aiChatRoute,
-    workspaceSettingsRoute,
-    organizationSettingsRoute,
-    mockDebugRoute,
+  shellRoute.addChildren([
+    dashboardRoute,
+    ordersRoute,
+    orderDetailRoute,
+    paymentsRoute,
+    creditRoute,
+    profileRoute,
   ]),
 ])
 
 export const router = createRouter({
   routeTree,
   defaultPreload: 'intent',
-  defaultPreloadStaleTime: 1000 * 60 * 10,
 })
 
 declare module '@tanstack/react-router' {
