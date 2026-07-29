@@ -4,8 +4,20 @@
 deltas; here we bridge that to Server-Sent Events. The turn runs as a background
 task pushing events into a queue; the SSE generator drains it and yields
 ``session`` (the id, first, so the client can continue the thread), ``delta``
-(live text), ``tool`` (transparency), then a terminal ``done`` (full reply) or
-``error``.
+(live text), the activity events below, then a terminal ``done`` (full reply)
+or ``error``.
+
+Activity events exist so the UI can show what the turn is *doing* while it is
+still doing it, rather than a blank pause:
+
+- ``gate``       — memory retrieval was decided (``{"decision"}``).
+- ``tool_start`` — a tool is about to run (``{"tool", "label"}``). ``label`` is
+  written by the tool itself (``agent.tools.registry.Tool.progress_label``), so
+  the client renders progress without knowing which tools exist.
+- ``tool``       — that tool finished (``{"tool", "args", "output"}``).
+
+``tool_start``/``tool`` pair up by tool name in arrival order: the loop runs a
+batch concurrently, so N starts are emitted, then N results as they land.
 """
 
 from __future__ import annotations
@@ -21,7 +33,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
 from agent.app import Agent
-from service.api.v1.chat import ChatRequest
+from service.api.v1.chat import ChatRequest, session_title
 from service.core.agent import get_agent
 
 log = structlog.get_logger()
@@ -40,14 +52,25 @@ async def chat_stream(
     req: ChatRequest,
     agent: Agent = Depends(get_agent),
 ) -> StreamingResponse:
-    # New conversation → mint a session up front (before any bytes are streamed).
-    session_id = req.session_id or await agent.start_session()
+    # New conversation → mint a session up front (before any bytes are
+    # streamed), titled with the message that opened it.
+    session_id = req.session_id or await agent.start_session(session_title(req.message))
     queue: asyncio.Queue[Any] = asyncio.Queue()
 
     def observer(kind: str, event: dict[str, Any]) -> None:
         # Runs inside the loop's streaming read; hand deltas to the SSE side.
         if kind == "text":
             queue.put_nowait(("delta", event["delta"]))
+        elif kind == "gate":
+            # Only the decision, never `reason` — that is the fast model's
+            # free text about the user's message, which is not for display.
+            queue.put_nowait(("gate", {"decision": event["decision"]}))
+        elif kind == "tool_start":
+            # `label` is what the UI renders; `tool` is only how the client
+            # pairs this with the completion event below.
+            queue.put_nowait(
+                ("tool_start", {"tool": event["tool"], "label": event["label"]})
+            )
         elif kind == "tool":
             # Surface the tool call for transparency: name + args + a short
             # preview of the result (the full result stays inside the loop).

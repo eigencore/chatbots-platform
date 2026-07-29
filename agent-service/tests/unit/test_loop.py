@@ -152,6 +152,84 @@ async def test_tool_call_executes_then_returns_final_text() -> None:
     assert tool_result["content"] == "5"
 
 
+async def test_tool_start_is_announced_before_the_tool_runs() -> None:
+    """The UI shows work in progress off ``tool_start``, so it must be emitted
+    before execution — not alongside the result, which lands seconds later."""
+    events: list[tuple[str, dict[str, Any]]] = []
+
+    async def slow(a: int) -> str:
+        # Anything the observer saw by now was emitted before execution.
+        events.append(("__executing__", {"a": a}))
+        return "ok"
+
+    reg = ToolRegistry()
+    _register(reg, "slow", slow)
+
+    client = FakeClient(
+        [
+            _msg(_tool_use("slow", {"a": 1}, "toolu_1"), stop_reason="tool_use"),
+            _msg(_text("done")),
+        ]
+    )
+
+    await _run(
+        client,
+        "m",
+        "sys",
+        [{"role": "user", "content": "go"}],
+        reg,
+        observer=lambda kind, ev: events.append((kind, ev)),
+    )
+
+    kinds = [kind for kind, _ in events]
+    assert kinds.index("tool_start") < kinds.index("__executing__")
+    assert kinds.index("__executing__") < kinds.index("tool")
+    # It carries the tool's own progress label, and never a result (there is
+    # none yet) — that is what separates it from the "tool" event.
+    start = next(ev for kind, ev in events if kind == "tool_start")
+    assert start == {"tool": "slow", "args": {"a": 1}, "label": "slow"}
+    assert "output" not in start
+
+
+async def test_every_tool_in_a_batch_is_announced() -> None:
+    """Tools run concurrently, so N starts precede the N results."""
+    events: list[tuple[str, dict[str, Any]]] = []
+
+    async def noop(n: int) -> str:
+        return str(n)
+
+    reg = ToolRegistry()
+    _register(reg, "noop", noop)
+
+    client = FakeClient(
+        [
+            _msg(
+                _tool_use("noop", {"n": 1}, "toolu_1"),
+                _tool_use("noop", {"n": 2}, "toolu_2"),
+                stop_reason="tool_use",
+            ),
+            _msg(_text("done")),
+        ]
+    )
+
+    await _run(
+        client,
+        "m",
+        "sys",
+        [{"role": "user", "content": "go"}],
+        reg,
+        observer=lambda kind, ev: events.append((kind, ev)),
+    )
+
+    kinds = [kind for kind, _ in events]
+    assert kinds.count("tool_start") == 2
+    assert kinds.count("tool") == 2
+    # Both announcements come first — the batch is dispatched as a unit.
+    assert kinds.index("tool_start") < kinds.index("tool")
+    last_start = len(kinds) - 1 - kinds[::-1].index("tool_start")
+    assert last_start < kinds.index("tool")
+
+
 async def test_hits_iteration_limit_guardrail() -> None:
     async def noop() -> str:
         return "ran"

@@ -60,3 +60,14 @@ def get_agent(request: Request) -> Agent:
     """Dependency: the process-wide Agent assembled at startup."""
     agent: Agent = request.app.state.agent
     return agent
+
+
+def get_database(request: Request) -> Database:
+    """Dependency: the process-wide connection pool.
+
+    For transport-only reads that never go through the agent (browsing past
+    conversations — see api/v1/sessions.py). Handlers take a short session from
+    it and hand it back; they never hold one across a slow call.
+    """
+    db: Database = request.app.state.db
+    return db

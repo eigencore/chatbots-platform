@@ -21,7 +21,7 @@ import uuid
 from datetime import datetime
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, func, select, update
+from sqlalchemy import CursorResult, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.memory.models import ChatMessage, ChatSession, Episode, Fact
@@ -54,6 +54,21 @@ class SessionRepository:
             .limit(limit)
         )
         return list(result.scalars().all())
+
+    async def delete_session(self, session_id: uuid.UUID) -> bool:
+        """Delete a conversation. Returns False if it was already gone.
+
+        Its ``chat_messages`` go with it: the FK is ``ON DELETE CASCADE``, so
+        the database removes them in the same statement. A Core DELETE (rather
+        than loading the row and letting the ORM cascade) keeps this to one
+        round trip and never pulls the message log into memory just to discard
+        it — the model declares ``passive_deletes=True`` for exactly this.
+        """
+        result = await self._db.execute(
+            delete(ChatSession).where(ChatSession.id == session_id)
+        )
+        # DML always yields a CursorResult; only that subtype exposes rowcount.
+        return cast(CursorResult[Any], result).rowcount > 0
 
     async def append_message(
         self,

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from typing import cast
+from typing import Any, cast
 
 import anthropic
 from anthropic import APIError
@@ -134,6 +134,23 @@ async def run_loop(
         # ---- act: execute requested tools concurrently; observe: feed back.
         # Tools are independent (no shared mutable state in the registry), so a
         # batch of N calls takes one round-trip instead of N sequential ones.
+        #
+        # Announce the batch *before* running it: a tool can take seconds, and
+        # the "tool" event below only fires once it has finished. Without this
+        # a gateway could not show work in progress, only work already done —
+        # and showing a live tool call is exactly what an observer is for.
+        for call in tool_uses:
+            args = cast("dict[str, Any]", call.input)
+            notify(
+                "tool_start",
+                {
+                    "tool": call.name,
+                    "args": args,
+                    # The tool words its own progress line (registry.Tool.label),
+                    # so a client renders it without knowing the tool exists.
+                    "label": tools.label(call.name, args),
+                },
+            )
         outputs = await asyncio.gather(
             *(tools.execute(call.name, call.input) for call in tool_uses)
         )
