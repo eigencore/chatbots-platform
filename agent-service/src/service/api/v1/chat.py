@@ -10,6 +10,7 @@ specific lives in the process between requests (CLAUDE.md §9).
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
@@ -29,6 +30,26 @@ def session_title(message: str) -> str:
     return message[:_TITLE_CHARS]
 
 
+class ChatContext(BaseModel):
+    """Where the customer is in the host app — sent by the widget on every turn.
+
+    Lets the agent reason about the page the customer is viewing (e.g. an order
+    detail) without the customer having to repeat context they can see on screen.
+    """
+
+    page: str | None = None
+    """Route name: ``"dashboard"``, ``"order_detail"``, ``"payments"``, etc."""
+
+    page_data: dict[str, Any] = Field(default_factory=dict)
+    """Key details of the current view: ``{orderId, orderStatus, ...}``."""
+
+    user_id: str | None = None
+    """The mock BNPL user id, so the agent can look up data without asking."""
+
+    app: str | None = None
+    """Which host app the widget is embedded in (``"bnpl-demo"``)."""
+
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     session_id: uuid.UUID | None = Field(
@@ -36,6 +57,14 @@ class ChatRequest(BaseModel):
         description=(
             "Conversation to continue. Omit to start a new one; the created id is "
             "returned so the client can send it on later turns."
+        ),
+    )
+    context: ChatContext | None = Field(
+        default=None,
+        description=(
+            "Client-side context: which page the customer is viewing and key "
+            "data about it. Injected into the system prompt so the agent can "
+            "ground its answers in what the customer sees."
         ),
     )
 

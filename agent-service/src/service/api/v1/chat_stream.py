@@ -95,6 +95,7 @@ async def chat_stream(
                 observer=observer,
                 source="api",
                 stream=True,
+                context=req.context.model_dump() if req.context else None,
             )
             queue.put_nowait(("done", result.reply))
         except anthropic.APIError as exc:

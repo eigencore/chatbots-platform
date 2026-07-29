@@ -5,8 +5,9 @@
 # Re-enable by removing the `false &&` guard on its `if` condition and
 # updating the build/deploy steps for the new backend.
 #
-# Auth is Workload Identity Federation — no service-account JSON keys.
-# Configure these repository VARIABLES:
+# ⚠ Frontend deploy is ALSO PAUSED — WIF vars not yet configured in the repo.
+# Re-enable by removing the `!` guard on deploy-frontend's `if` condition.
+# Requires these repository VARIABLES:
 #   GCP_PROJECT_ID       e.g. my-project
 #   GCP_REGION           e.g. us-central1
 #   GCP_WIF_PROVIDER     projects/<num>/locations/global/workloadIdentityPools/<pool>/providers/<provider>
@@ -96,7 +97,9 @@ jobs:
 
   deploy-frontend:
     needs: changes
-    if: needs.changes.outputs.frontend == 'true'
+    # Pausado hasta que WIF esté configurado en el repo (vars.GCP_WIF_PROVIDER).
+    # Quitar el guard `!` para re-activar.
+    if: ${{ !true && needs.changes.outputs.frontend == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

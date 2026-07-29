@@ -10,6 +10,13 @@ runs:
         cache-dependency-glob: agent-service/uv.lock
     - run: uv python install
       shell: bash
-    - run: uv sync --extra dev --frozen
+    # --frozen en CI normal (protege contra cambios accidentales).
+    # En PRs de Dependabot el lockfile debe poder actualizarse.
+    - run: |
+        if [[ "${GITHUB_HEAD_REF}" == dependabot/* ]]; then
+          uv sync --extra dev
+        else
+          uv sync --extra dev --frozen
+        fi
       shell: bash
       working-directory: agent-service

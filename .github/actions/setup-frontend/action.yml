@@ -5,6 +5,13 @@ runs:
   using: composite
   steps:
     - uses: oven-sh/setup-bun@v2
-    - run: bun install --frozen-lockfile
+    # --frozen-lockfile en CI normal (protege contra cambios accidentales).
+    # En PRs de Dependabot el lockfile debe poder actualizarse.
+    - run: |
+        if [[ "${GITHUB_HEAD_REF}" == dependabot/* ]]; then
+          bun install
+        else
+          bun install --frozen-lockfile
+        fi
       shell: bash
       working-directory: frontend
