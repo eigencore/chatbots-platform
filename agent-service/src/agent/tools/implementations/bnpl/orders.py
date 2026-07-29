@@ -36,6 +36,7 @@ def make_get_order_tool(client: httpx.AsyncClient) -> Tool:
 
     return Tool(
         name="get_order",
+        progress_label="Getting order {order_id}",
         description=(
             "Look up a BNPL order by its id (e.g. 'ord_0001'). Returns the order's "
             "status, items, plan, and amounts. Amounts are in cents — divide by 100 "

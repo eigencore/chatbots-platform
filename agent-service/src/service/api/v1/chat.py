@@ -20,6 +20,15 @@ from service.core.agent import get_agent
 
 router = APIRouter(tags=["chat"])
 
+# A session's title is its opening user message, capped to something a sidebar
+# can show. Stamped once at creation, so the label never shifts under the user
+# on later turns (and the conversation list needs no derived query).
+_TITLE_CHARS = 120
+
+
+def session_title(message: str) -> str:
+    return message[:_TITLE_CHARS]
+
 
 class ChatContext(BaseModel):
     """Where the customer is in the host app — sent by the widget on every turn.
@@ -71,14 +80,10 @@ async def chat(
     req: ChatRequest,
     agent: Agent = Depends(get_agent),
 ) -> ChatResponse:
-    # New conversation → mint a session up front (chat_messages FKs to it).
-    session_id = req.session_id or await agent.start_session()
-    result = await agent.respond(
-        session_id,
-        req.message,
-        source="api",
-        context=req.context.model_dump() if req.context else None,
-    )
+    # New conversation → mint a session up front (chat_messages FKs to it),
+    # titled with the message that opened it.
+    session_id = req.session_id or await agent.start_session(session_title(req.message))
+    result = await agent.respond(session_id, req.message, source="api")
     return ChatResponse(
         reply=result.reply,
         iterations=result.iterations,
